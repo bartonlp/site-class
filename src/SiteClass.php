@@ -302,7 +302,7 @@ EOF;
 
       // Should we track and have doSiteClass true?
       
-      if($this->doSiteClass === true && $this->dbinfo->engine == 'mysql') {
+      if($this->doSiteClass === true) {
         // If we are 'tracking' users add tracker.js and logging.js
         
         $trackerStr = "<script nonce='$this->nonce' src='$this->trackerLocationJs'></script>\n"; 
@@ -315,7 +315,7 @@ EOF;
         if($this->nointeraction !== true) {
           $trackerStr .= "<script nonce='$this->nonce' src='$this->interactionLocationJs'></script>\n";
         }
-      } elseif($this->dbinfo->engine == 'mysql') {
+      } else {
         // doSiteClass is false or not there.
         // We can have noTrack true if we want the simple to use logagent.
         // This is the code we use instead of tracker.js.
@@ -386,10 +386,6 @@ jQuery(document).ready(function($) {
 });
 </script>
 EOF;
-      } else {
-        // This is not engine == 'mysql' so this is an error
-        throw new \InvalidArgumentException(__CLASS__ . " " . __LINE__ .
-                                            ": $this->siteName, engine is NOT 'mysql'");
       }
     } // End of $this->nojquery !=== true. That is we want jQuery.
 

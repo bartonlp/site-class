@@ -52,20 +52,23 @@ class Database extends dbPdo {
     
     // If we are doSiteClass is true we will do FULL database.
     
-    if($this->doSiteClass === true && $this->dbinfo->engine === "mysql") {
+    if($this->doSiteClass === true) {
       // If we do have doSiteClass we will do FULL tracking.
 
-      try {
-        $this->myIp = $this->CheckIfTablesExist(); // Check if tables exit and get myIp
-      } catch(\Throwable $e) {
-        throw new \InvalidArgumentException(__CLASS__ . " " . __LINE__ . ": CheckIfTablesExist=" . $e->getMessage());
+      if($this->dbinfo->engine !== "sqlite") {
+        try {
+          $this->myIp = $this->CheckIfTablesExist(); // Check if tables exit and get myIp
+        } catch(\Throwable $e) {
+          throw new \InvalidArgumentException(__CLASS__ . " " . __LINE__ . ": CheckIfTablesExist=" . $e->getMessage());
+        }
       }
-
+      
       $this->isBot($this->agent); // This set $this->isBot, it also does isMe() so I never get set as a bot!
       $this->tracker();    // This logs Me and everybody else but uses the $this->isBot bitmap!
       $this->updatemyip(); // Update myip if it is ME
 
     }
+
     // If 'count' is false we don't do these counters
 
     if($this->count === true) {
