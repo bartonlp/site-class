@@ -7,7 +7,7 @@ use bartonlp\SiteClass\traits\WarnToExceptionHandler;
 use \PDO;
 use \PDOStatement;
 
-define("PDO_CLASS_VERSION", "7.1.0");
+define("PDO_CLASS_VERSION", "7.1.1"); // BLP 2026-08-18 - 
 
 require_once(__DIR__ . "/../defines.php"); // This has the constants for TRACKER, BOTS, BOTS2, and BEACON
 
@@ -144,7 +144,20 @@ class dbPdo extends PDO {
     // $password is almost never present, but it can be under some conditions.
     // If it is not present then get the database password from a safe place.
     
-    $password = $password ?? require("/home/barton/database-password");
+    // BLP 2026-08-18 - Add windows C:/Apache24/database-password.
+    
+    if(!$password) {
+      $file = is_file("/home/barton/database-password")
+              ? "/home/barton/database-password"
+              : (is_file("C:/Apache24/database-password")
+                 ? "C:/Apache24/database-password" : null);
+
+      if(!$file) {
+        throw new \InvalidArgumentException(__METHOD__ . ": Invalid database-password");
+      }
+
+      $password = require $file;
+    }
 
     // I support 'sqlite' and 'mysql'
     // 'sqlite' support is limited!
