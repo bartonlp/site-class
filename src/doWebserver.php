@@ -1,4 +1,6 @@
 <?php
+// doWebserver.php.
+
 $_site = require_once getenv("SITELOADNAME");
 $db = new dbPdo($_site);
 
@@ -73,9 +75,9 @@ switch($type) {
                $agent,
               ];
 
-    if(!$site || !$ip || !$agent) { 
+    if(!$site || !$ip) { 
       http_response_code(400);
-      error_log("doWebServer.php: error=Error missing fields. site or ip or agent");
+      error_log("doWebServer.php: error=Error missing fields. site=$site or ip=$ip"); // BLP 2026-09-01 - 
       exit;
     }
 

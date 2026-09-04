@@ -7,7 +7,7 @@ use bartonlp\SiteClass\traits\WarnToExceptionHandler;
 use \PDO;
 use \PDOStatement;
 
-define("PDO_CLASS_VERSION", "7.1.1"); // BLP 2026-08-18 - 
+define("PDO_CLASS_VERSION", "7.2.0"); // BLP 2026-08-29 - this is branch csp 
 
 require_once(__DIR__ . "/../defines.php"); // This has the constants for TRACKER, BOTS, BOTS2, and BEACON
 
@@ -51,7 +51,46 @@ class dbPdo extends PDO {
   // These two are needed on 8.4!!
   public array $myIp = [];
   public array $isMyIp = [];
+
+  public $cspNonce = '';
   
+  private array $defaultSrc = [
+                               "'self'",
+                               "https://bartonlp.com/otherpages/",
+                               "https://bartonphillips.net/",
+                               "https://code.jquery.com/"  
+                             ];
+  private array $connectSrc = [
+                               "'self'",
+                               "https://bartonlp.com/otherpages/",
+                               "https://bartonphillips.net/",
+                               "https://code.jquery.com/",
+                               "https://maps.googleapis.com/",
+                               "https://bartonphillips.org"
+                             ];
+  private array $scriptSrc = [
+                              "'self'",
+                              "https://bartonlp.com/otherpages/",
+                              "https://bartonphillips.net/js/",
+                              "https://maps.googleapis.com/",
+                              "https://code.jquery.com/",
+                              "'unsafe-eval'"
+                            ];
+  private array $imgSrc = [
+                           "'self'",
+                           "data:",
+                           "https://bartonphillips.net/",
+                           "https://bartonlp.com/otherpages/",
+                           "https://web-platforms.sfo2.cdn.digitaloceanspaces.com/WWW/Badge%203.svg"
+                          ];
+  private array $styleSrc = [
+                             "'self'",
+                             "https://bartonphillips.net/"
+                            ];
+  private array $cspReportUri = [
+                                 "https://bartonlp.com/otherpages/cspreport.php"
+                                ];
+
   use UserAgentTools; // This is a trait for isMe(), isMyIp(), isBot(), setSiteCookie() and getIp().
                       // Putting it here means these are available to the entire hierarchy.
   use WarnToExceptionHandler; 
@@ -120,23 +159,27 @@ class dbPdo extends PDO {
       $this->$k = $v; // $this->$key = $value.
     }
 
-    if(is_null($s->dbinfo)) {
+    // BLP 2026-08-29 - Add csp
+    $this->configureCsp($this);
+    // ************************
+    
+    if(is_null($this->dbinfo)) {
       error_log(__CLASS__ . " " / __LINE__ .
                 ": dbinfo has no database");
       return; // All done if no database
     }
 
-    if(is_null($s->dbinfo->database) && $s->dbinfo->engine !== "sqlite") {
+    if(is_null($this->dbinfo->database) && $this->dbinfo->engine !== "sqlite") {
       throw new \InvalidArgumentException(__CLASS__ . " " . __LINE__ .
                                           ": dbinfo no database and engine is not sqlite");
     }
-    if($s->dbinfo->engine === "mysql") {
-      if(is_null($s->dbinfo->host) && is_null($s->dbinfo->user)) {
+    if($this->dbinfo->engine === "mysql") {
+      if(is_null($this->dbinfo->host) && is_null($s->dbinfo->user)) {
         throw new \InvalidArgumentException(__CLASS__ . " " . __LINE__ .
                                             ": dbinfo not host or user in mysql");
       }
     }
-    
+
     // Extract the items from dbinfo. This is $host, $user and maybe $password and $port.
 
     extract((array)$this->dbinfo); // Cast the $dbinfo object into an array
@@ -179,6 +222,111 @@ class dbPdo extends PDO {
       logInfo("dbPdo constructor: ip=$this->ip, site=$this->siteName, page=$this->self, line=". __LINE__);
   } // End of constructor.
 
+  // BLP 2026-08-29 - CSP added private
+  /**
+   * private configureCsp 
+   */
+  private function configureCsp(object $site):void {
+    $mode = strtolower(
+      (string)($site->cspMode ?? "report")
+    );
+
+    if(
+      PHP_SAPI === "cli" ||
+      !in_array($mode, ["report", "enforce"], true)
+    ) {
+      $this->cspMode = "off";
+      return;
+    }
+
+    $this->cspMode = $mode;
+    $this->makeCspNonce();
+
+    $connectSrc = $this->mergeCspSources(
+                                         $this->connectSrc,
+                                         $site->cspConnectSrc ?? []
+                                        );
+
+    $scriptSrc = $this->mergeCspSources(
+                                        $this->scriptSrc,
+                                        $site->cspScriptSrc ?? []
+                                       );
+
+    $imgSrc = $this->mergeCspSources(
+                                     $this->imgSrc,
+                                     $site->cspImgSrc ?? []
+                                    );
+    $styleSrc = $this->mergeCspSources(
+                                       $this->styleSrc,
+                                       $site->cspStyleSrc ?? []
+                                      );
+
+    $styleSrc[] = "'nonce-{$this->cspNonce}'";
+    $styleSrc = array_values(array_unique($styleSrc));
+
+    $scriptSrc[] = "'nonce-{$this->cspNonce}'";
+    $scriptSrc = array_values(array_unique($scriptSrc));
+
+    $reportUri = implode(" ",
+                          $site->cspReportUri ?? $this->cspReportUri
+                         );
+
+    $policy = [
+               "default-src " . implode(" ", $this->defaultSrc),
+               "connect-src " . implode(" ", $connectSrc),
+               "script-src " . implode(" ", $scriptSrc),
+               "style-src " . implode(" ", $styleSrc),
+               "img-src " . implode(" ", $imgSrc)
+              ];
+
+    if($reportUri !== "") {
+      $policy[] = "report-uri $reportUri";
+    }
+
+    $headerName = $this->cspMode === "enforce"
+                  ? "Content-Security-Policy"
+                  : "Content-Security-Policy-Report-Only";
+
+    if(headers_sent($file, $line)) {
+      error_log(
+                "CSP header could not be sent; output started at $file:$line"
+               );
+
+      return;
+    }
+
+    header($headerName . ": " . implode("; ", $policy));
+  }
+
+  /**
+   * private mergeCspSources
+   */
+  private function mergeCspSources(
+                                   array $defaults,
+                                   mixed $additional
+                                  ): array {
+    if(!is_array($additional)) {
+      $additional = [];
+    }
+
+    return array_values(array_unique(array_merge(
+      $defaults,
+      $additional
+                                                )));
+  }
+
+  /**
+   * makeCspNonce private
+   */
+  private function makeCspNonce(): string {
+    if($this->cspNonce === "") {
+      $this->cspNonce = base64_encode(random_bytes(16));
+    }
+
+    return $this->cspNonce;
+  }
+  // *************** End of CSP
+  
   /**
    * Create a class from the caller
    *

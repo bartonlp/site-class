@@ -13,7 +13,7 @@ use bartonlp\SiteClass\Database\Database;
  * @file SiteClass.class.php
  * @package SiteClass
  */
-define("SITE_CLASS_VERSION", "7.0.7"); // BLP 2026-08-04 - Using private function renderHtmlTemplate
+define("SITE_CLASS_VERSION", "7.1.0"); // BLP 2026-09-04 - csp
 
 // One class for all my sites
 /**
@@ -172,22 +172,22 @@ class SiteClass extends Database {
     
     // link tags
 
-    $h->favicon = $this->cacheBuster($this->favicon ?? SITECLASS_DEFAULT_NAME."/images/favicon.ico");
-    $h->favicon = "<link rel='shortcut icon' href='$h->favicon'>";
+    $h->favicon = $this->favicon ?? SITECLASS_DEFAULT_NAME."/images/favicon.ico";
+    $h->favicon = "<link nonce='$this->cspNonce' rel='shortcut icon' href='$h->favicon'>";
 
     // Get the defaultCss if available. It hust be a string or false or null.
 
     if($this->defaultCss === false) { 
       $h->defaultCss = null;
     } else {
-      $h->defaultCss = $this->cacheBuster($this->defaultCss ?? SITECLASS_DEFAULT_NAME."/css/blp.css");
-      $h->defaultCss = "<link rel='stylesheet' href='$h->defaultCss' title='default'>";
+      $h->defaultCss = $this->defaultCss ?? SITECLASS_DEFAULT_NAME."/css/blp.css";
+      $h->defaultCss = "<link nonce='$this->cspNonce' rel='stylesheet' href='$h->defaultCss' title='default'>";
     }
 
     // The css and inlineScript need to have the <style> or <script> tabs added.
     
-    $h->css = $this->css ? "<style>\n$this->css\n</style>" : null;
-    $h->inlineScript = $this->h_inlineScript ? "<script nonce='$this->nonce'>\n$this->h_inlineScript\n</script>" : null;
+    $h->css = $this->css ? "<style nonce='$this->cspNonce'>\n$this->css\n</style>" : null;
+    $h->inlineScript = $this->h_inlineScript ? "<script nonce='$this->cspNonce'>\n$this->h_inlineScript\n</script>" : null;
 
     // If I have $this->cssLink then create the external link
     // The cssLink can be an string or an array of strings.
@@ -198,19 +198,19 @@ class SiteClass extends Database {
       $h->cssLink = '';
 
       foreach($cssLinks as $link) {
-        $link = $this->cacheBuster($link);
-        $h->cssLink .= "<link rel='stylesheet' href='$link'>\n";
+        $h->cssLink .= "<link nonce='$this->cspNonce' rel='stylesheet' href='$link'>\n";
       }
     }
 
     // The rest, $h->link, $h->script and $h->extra need to have the full '<link' or '<script' tags
     // in the variables.
 
-    // These three probably do not need cacheBusters because they usually come from an external
-    // source. 'extra' isn't used much any more and is usually inline code.
-    $h->script = $this->h_script ? $this->cacheBustAssetTags($this->h_script) : null;
-    $h->extra = $this->h_extra ? $this->cacheBustAssetTags($this->h_extra) : null;
-    $h->link = $this->link ? $this->cacheBustAssetTags($this->link) : null;
+    // BLP 2026-09-03 - h_script, h_extra and link will not be fixed
+    // they should decide if they need to be nonce or not.
+    
+    $h->script = $this->h_script ? $this->h_script : null;
+    $h->extra = $this->h_extra ? $this->h_extra : null;
+    $h->link = $this->link ? $this->link : null;
     
     $preheadcomment = $this->preheadcomment; // Must be a real html comment ie <!-- ... -->
 
@@ -229,16 +229,18 @@ class SiteClass extends Database {
   <!-- BLP 2026-07-31 - Latest version 4.0.0 and migrate 4.0.2-->
   <script src="https://code.jquery.com/jquery-4.0.0.min.js" integrity="sha256-OaVG6prZf4v69dPg6PhVattBXkcOWQB62pdZ3ORyrao=" crossorigin="anonymous"></script>
   <script src="https://code.jquery.com/jquery-migrate-4.0.2.min.js" integrity="sha256-LzsJUf1meVLJnOtz5tjDaNu/2+KYX4BI6ytmi4nkEQU=" crossorigin="anonymous"></script>
-  <script nonce="$this->nonce">jQuery.migrateMute = false; jQuery.migrateTrace = false;</script>
+  <script nonce="$this->cspNonce">jQuery.migrateMute = false; jQuery.migrateTrace = false;</script>
 EOF;
 
       $this->trackerLocationJs = $this->trackerLocationJs ?? SITECLASS_OTHERPAGES."/js/tracker.js";
-      $this->trackerLocationJs = $this->cacheBuster($this->trackerLocationJs);
+      // BLP 2026-09-03 - not sure
+      //$this->trackerLocationJs = $this->cacheBuster($this->trackerLocationJs);
       
       // add the location of the logging.js and logging.php files.
       
       $this->interactionLocationJs = $this->interactionLocationJs ?? SITECLASS_OTHERPAGES."/js/logging.js";
-      $this->interactionLocationJs = $this->cacheBuster($this->interactionLocationJs);
+      // BLP 2026-09-03 - not sure
+      //$this->interactionLocationJs = $this->cacheBuster($this->interactionLocationJs);
       // Add a cache buster
 
       $this->interactionLocationPhp = $this->interactionLocationPhp ?? SITECLASS_OTHERPAGES."/logging.php";
@@ -282,7 +284,7 @@ EOF;
       $page = basename($this->self); 
       
       $xtmp = <<<EOF
-<script nonce="$this->nonce">
+<script nonce="$this->cspNonce">
   let thesite      = "$this->siteName",
       theagent     = "$this->agent", 
       theip        = "$this->ip",
@@ -305,7 +307,7 @@ EOF;
       if($this->doSiteClass === true) {
         // If we are 'tracking' users add tracker.js and logging.js
         
-        $trackerStr = "<script nonce='$this->nonce' src='$this->trackerLocationJs'></script>\n"; 
+        $trackerStr = "<script nonce='$this->cspNonce' src='$this->trackerLocationJs'></script>\n"; 
 
         // Now fill in the rest of $trackerStr.
         // This has $xtmp and $trackerStr.
@@ -313,7 +315,7 @@ EOF;
         $trackerStr = "$xtmp\n$trackerStr";
 
         if($this->nointeraction !== true) {
-          $trackerStr .= "<script nonce='$this->nonce' src='$this->interactionLocationJs'></script>\n";
+          $trackerStr .= "<script nonce='$this->cspNonce' src='$this->interactionLocationJs'></script>\n";
         }
       } else {
         // doSiteClass is false or not there.
@@ -328,7 +330,7 @@ EOF;
         // This code supplies only $trackerStr with no $xtmp
         
         $trackerStr =<<<EOF
-<script nonce='$this->nonce'>
+<script nonce='$this->cspNonce'>
 /* Default trackerStr. Minimal inline \$traclerStr logic */
 
 'use strict';
@@ -572,12 +574,13 @@ EOF;
 
     // Set the $b values from the b_ values
     
-    $f->inlineScript = $this->b_inlineScript ? "<script nonce='$this->nonce'>\n$this->b_inlineScript\n</script>" : null;
+    $f->inlineScript = $this->b_inlineScript ? "<script nonce='$this->cspNonce'>\n$this->b_inlineScript\n</script>" : null;
 
     // Need to check each one of the scripts to see if it needs a cacheBuster.
+    // BLP 2026-09-03 - same as preceding.
     
-    $f->script = $this->b_script ? $this->cacheBustAssetTags($this->b_script) : null;
-    $f->extra = $this->b_extra ? $this->cacheBustAssetTags($this->b_extra) : null;
+    $f->script = $this->b_script ? $this->b_script : null;
+    $f->extra = $this->b_extra ? $this->b_extra : null;
     
     // counterWigget is available to the footerFile to use if wanted.
     
@@ -596,8 +599,8 @@ EOF;
     if($this->noGeo !== true && $this->noTrack !== true) {
       $geo = $this->geoLocation ?? SITECLASS_DEFAULT_NAME."/js";
 
-      $geo = $this->cacheBuster("$geo/geo.js");
-      $geo = "<script src='$geo'></script>";
+      $geo = "$geo/geo.js";
+      $geo = "<script nonce=$this->cspNonce src='$geo'></script>";
     }
 
     // BLP 2025-02-21 - $counterWigget, $lastmod and $geo are still available to old footer
@@ -767,7 +770,7 @@ EOF;
     $result = json_decode($result, true);
 
     if($result->num === 0) {
-      error_log("SiteClass addInsert: Error=0, line=" . __LINE__);
+      error_log("SiteClass addInsert: Error=0, type=$type, site=$site, ip=$ip, agent=$agent, line=" . __LINE__);
       exit;
     }
   }
@@ -811,83 +814,5 @@ EOF;
    */
   public function __toString(): string {
     return __CLASS__;
-  }
-
-  /**
-   * Generate a cache-busting URL based on the file's modification time.
-   * Only supports files hosted by this server and mapped to known domains.
-   *
-   * @param string $file Relative or absolute URL (must resolve under /var/www)
-   * @return string URL with ?v=timestamp, or on error the original filename.
-   */
-  public function cacheBuster(string $file): ?string {
-    $parsed = parse_url($file);
-    $path = $parsed['path'] ?? null;
-
-    if(!$path) return $file;
-
-    // Try full physical path based on DOCUMENT_ROOT
-    if(str_starts_with($file, 'https://')) {
-      $fullpath = "/var/www/" . str_replace("https://", '', $file);
-    } else {
-      $fullpath = $_SERVER['DOCUMENT_ROOT'] . $path;
-    }
-    
-    if(!file_exists($fullpath)) {
-      // If that doesn't work, maybe our docroot is inside a subdir (like /rivertownerentals)
-      $cwd = getcwd(); // e.g. /var/www/newbern-nc.info/rivertownerentals
-      if(!str_starts_with($path, '/')) $path = "/$path";
-      $fullpath = $cwd . $path;
-
-      if(!file_exists($fullpath)) {
-        return $file; // gracefully fallback
-      }
-
-      // Remove the start of $fullpath and only use the what comes after .com
-      // This will be the $fullpath that we found.
-      
-      $file = preg_replace("~/var/www/.*?\.com~", '', $fullpath);
-
-      $version = filemtime($fullpath);
-      return "{$file}?v={$version}";
-    }
-
-    // If DOCUMENT_ROOT + path worked, use original file
-    $version = filemtime($fullpath);
-    return "{$file}?v={$version}";
-  }
-
-  /**
-   * Take apart the h_script and b_script and do cacheBusting.
-   *
-   * The string can be:
-   * `<script ... src='Url or path' ...></script>`
-   * and
-   * `<script>...</script>`
-   * So take each string and put it into an array.
-   * Note: The string could be `<script ... src='...' ...></script><script ...`
-   * Remove the relative or fully qualified URL and pass it to `cacheBuster()`.
-   * Take the return value from cacheBuster and put it back into the original 'src='
-   * location. Do not process `<script>...</script>`. These should not be touched.
-   * Convert the array back into a string and return it.
-   * @param string $script
-   * @return string Fixed up entries.
-   */
-  public function cacheBustAssetTags(string $html): string {
-    return preg_replace_callback(
-                                 '~<(?<tag>\w+)\b[^>]*(?<attr>\bsrc|\bhref)=["\'](?<url>[^"\']+)["\'][^>]*>(?:</\1>)?~i',
-                                 function($match) {
-      $tag = $match['tag'];
-      $attr = $match['attr'];
-      $url = $match['url'];
-      $originalTag = $match[0];
-
-      // Only process certain tags and attributes
-      $allowedTags = ['script', 'link', 'img', 'source', 'video', 'audio'];
-      if(!in_array(strtolower($tag), $allowedTags)) return $originalTag;
-
-      $busted = $this->cacheBuster($url);
-      return str_replace($url, $busted, $originalTag);
-    }, $html);
   }
 } // End of Class

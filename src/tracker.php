@@ -215,28 +215,6 @@ if($type = $_GET['page']) {
     // GOAWAYNOW (exit)
   }    
 
-  // ****************************************************************************************
-  // If we have $mysitemap get the mysitemap.json from the caller.
-  // This should happend for both types.
-  // Here I am looking for just the part that looks like the domain name.
-  // All of my server directory names are the same as the domain name without any prefix like
-  // 'www' etc.
-
-  $x = preg_replace("~^/var/www/(.*?)/.*$~", "$1", $mysitemap);
-
-  // Is this from one of my domains?
-
-  if(!in_array($x, ["bartonphillips.com", "bonnieburch.com", "bartonlp.com", "bartonphillips.net", "bartonlp.org",
-                    "jt-lawnservice.com", "swam.us",
-                    "bartonphillips.org", "rpi.bartonphillips.org, spin.bartonphillips.org"
-                   ]))
-  {
-    // NOT one of my domains.
-
-    goaway($S, "tracker $msg, require is not form my domains ($x): id=$id, type=$type, mysitemap=$mysitemap", __LINE__);
-    // GOAWAYNOW (exit)
-  }
-
   // This is from one of my domains so get the mysitemap.json informaton from the passed in
   // $mysitemap. We need to capture the output and put it into $tmp.
 
@@ -252,6 +230,12 @@ if($type = $_GET['page']) {
 
   $_site = json_decode(stripComments($tmp));
 
+  if($_site === null) {
+    error_log("tracker.php: \$mysitemap is NULL. Line=" . __LINE__);
+    throw new \InvalidArgumentException(__CLASS__ . " " . __LINE__ .
+                                        ": tracker.php, \$mysitemap or json_decode is NULL");
+  }
+  
   // -----------------------------------------------
   // This is the second time we do noTrack and noGeo
 
@@ -259,8 +243,28 @@ if($type = $_GET['page']) {
   $S->noTrack = true; // Don't track or do geo!
   $S->noGeo = true;
 
-  // -----------------------------------------------
-  
+  // ****************************************************************************************
+  // If we have $mysitemap get the mysitemap.json from the caller.
+  // This should happend for both types.
+  // Here I am looking for just the part that looks like the domain name.
+  // All of my server directory names are the same as the domain name without any prefix like
+  // 'www' etc.
+
+  $x = preg_replace("~^/var/www/(.*?)/.*$~", "$1", $tmp);
+
+  // Is this from one of my domains?
+
+  if(!in_array($x, ["bartonphillips.com", "bonnieburch.com", "bartonlp.com", "bartonphillips.net", "bartonlp.org",
+                    "jt-lawnservice.com", "swam.us",
+                    "bartonphillips.org", "rpi.bartonphillips.org, spin.bartonphillips.org"
+                   ]))
+  {
+    // NOT one of my domains.
+
+    goaway($S, "tracker $msg, require is not form my domains ($x): id=$id, type=$type, mysitemap=$mysitemap", __LINE__);
+    // GOAWAYNOW (exit)
+  }
+
   // *************************************************************************************************
   // Now after all the hoki-pokie we have a valid $_site with information form $mysitemap, the calling
   // sites mysitemap.json

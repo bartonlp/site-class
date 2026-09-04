@@ -161,7 +161,8 @@ EOF;
   // BLP 2022-01-12 -- try to make error log message more helpful
   
   if(is_string($ret)) {
-    error_log("ERROR: siteload.php. Return form findsitemap() is a string. However json_decode() returned NULL. JSON ENCODING ERROR");
+  error_log("ERROR: siteload.php. Return form findsitemap() is a string. ".
+            "However json_decode() returned NULL. JSON ENCODING ERROR");
   } else {
     error_log("ERROR: siteload.php. Return from findsitemap() is NOT a string. SOMETHING WENT WRONG SOMEWHERE");
   }

@@ -331,7 +331,7 @@ function getErrorConstantName(int $type, string $prefix='BOTS_', string $section
 function preg_match_any(string $pattern, array $inputs, ?array &$m=null): bool {
   foreach ($inputs as $input) {
     if(preg_match($pattern, $input)) {
-      echo "$input, true";
+      //echo "$input, true"; // BLP 2026-09-01 - 
       $m[] = true;
     } 
   }
