@@ -90,6 +90,9 @@ class dbPdo extends PDO {
   private array $cspReportUri = [
                                  "https://bartonlp.com/otherpages/cspreport.php"
                                 ];
+  private array $frameSrc = [
+                             "'self'"
+                            ];
 
   use UserAgentTools; // This is a trait for isMe(), isMyIp(), isBot(), setSiteCookie() and getIp().
                       // Putting it here means these are available to the entire hierarchy.
@@ -241,7 +244,10 @@ class dbPdo extends PDO {
 
     $this->cspMode = $mode;
     $this->makeCspNonce();
-
+    SiteExceptionHandler::setCspNonce(
+                                      $this->cspNonce
+                                     );
+    
     $connectSrc = $this->mergeCspSources(
                                          $this->connectSrc,
                                          $site->cspConnectSrc ?? []
@@ -260,6 +266,10 @@ class dbPdo extends PDO {
                                        $this->styleSrc,
                                        $site->cspStyleSrc ?? []
                                       );
+    $frameSrc = $this->mergeCspSources(
+                                       $this->frameSrc,
+                                       $site->cspFrameSrc ?? []
+                                      );
 
     $styleSrc[] = "'nonce-{$this->cspNonce}'";
     $styleSrc = array_values(array_unique($styleSrc));
@@ -270,13 +280,14 @@ class dbPdo extends PDO {
     $reportUri = implode(" ",
                           $site->cspReportUri ?? $this->cspReportUri
                          );
-
+    
     $policy = [
                "default-src " . implode(" ", $this->defaultSrc),
                "connect-src " . implode(" ", $connectSrc),
                "script-src " . implode(" ", $scriptSrc),
                "style-src " . implode(" ", $styleSrc),
-               "img-src " . implode(" ", $imgSrc)
+               "img-src " . implode(" ", $imgSrc),
+               "frame-src " . implode(" ", $frameSrc)
               ];
 
     if($reportUri !== "") {

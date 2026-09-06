@@ -7,10 +7,15 @@
 namespace bartonlp\SiteClass\Database;
 use SendGrid\Mail\Mail;
 
-define("EXCEPTION_VERSION", "7.0.0");
+define("EXCEPTION_VERSION", "7.0.1");
 
 class SiteExceptionHandler {
   private static bool $initialized = false;
+  private static string $cspNonce = '';
+
+  public static function setCspNonce(string $nonce): void {
+    self::$cspNonce = $nonce;
+  }
   
   /*
    * init. Initialize my exception handler
@@ -55,8 +60,19 @@ class SiteExceptionHandler {
           echo "FATAL ERROR: {$error['message']} in {$error['file']} on line {$error['line']}";
         } else {
           echo <<<EOF
-<div style="text-align: center; background-color: white; border: 1px solid black; width: 85%; margin: auto auto; padding: 10px;">
-<h1 style="color: red">Fatal Error</h1>
+<style nonce='$nonce'>
+#fatal-error {
+  text-align: center;
+  background-color: white;
+  border: 1px solid black;
+  width: 85%;
+  margin: auto auto;
+  padding: 10px;
+}
+.red { color: red; }
+</style>
+<div id='fatal-error'>
+<h1 class='red'>Fatal Error</h1>
 <p>{$error['message']}<br>in {$error['file']} on line {$error['line']}</p>
 </div>
 EOF;
@@ -175,6 +191,12 @@ EOF;
     // ********************************************************
 
     // Are we in development mode?
+
+    $nonce = htmlspecialchars(
+                              self::$cspNonce,
+                              ENT_QUOTES | ENT_SUBSTITUTE,
+                              "UTF-8"
+                             );
     
     if(ErrorClass::getDevelopment() !== true) {
       // Not in development mod. Minimal error message
@@ -192,7 +214,7 @@ EOF;
     } else {
       // Yes send full HTML
       $displayError = <<<EOF
-<style>
+<style nonce='$nonce'>
 body { font-family: system-ui, sans-serif; }        
 .error_message {
   margin: 2em auto;
