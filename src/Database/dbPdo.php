@@ -7,7 +7,7 @@ use bartonlp\SiteClass\traits\WarnToExceptionHandler;
 use \PDO;
 use \PDOStatement;
 
-define("PDO_CLASS_VERSION", "7.2.0"); // BLP 2026-08-29 - this is branch csp 
+define("PDO_CLASS_VERSION", "7.2.1"); // BLP 2026-09-08 - 
 
 require_once(__DIR__ . "/../defines.php"); // This has the constants for TRACKER, BOTS, BOTS2, and BEACON
 
@@ -56,43 +56,51 @@ class dbPdo extends PDO {
   
   private array $defaultSrc = [
                                "'self'",
-                               "https://bartonlp.com/otherpages/",
-                               "https://bartonphillips.net/",
-                               "https://code.jquery.com/"  
+                               "https://bartonphillips.net",
+                               //"https://bartonphillips.com",
                              ];
   private array $connectSrc = [
                                "'self'",
                                "https://bartonlp.com/otherpages/",
-                               "https://bartonphillips.net/",
-                               "https://code.jquery.com/",
                                "https://maps.googleapis.com/",
-                               "https://bartonphillips.org"
                              ];
   private array $scriptSrc = [
                               "'self'",
-                              "https://bartonlp.com/otherpages/",
-                              "https://bartonphillips.net/js/",
-                              "https://maps.googleapis.com/",
-                              "https://code.jquery.com/",
-                              "'unsafe-eval'"
+                              "https://bartonphillips.com",
+                              "https://bartonphillips.net",
+                              "https://bartonlp.com",
+                              "https://bartonlp.org",
+                              "https://jt-lawnserveice.com",
+                              "https://bonnieburch.com",
+                              "https://swam.us",
+                              "https://bartonphillips.org",
+                              "https://rpi.bartonphillips.org",
+                              "https://spin.bartonphillips.org",
+                              "https://aspine.bartonphillips.org",
+                              "https://hp.bartonphillips.org",
+                              "https://code.jquery.com",
+                              "'unsafe-eval'",
                             ];
   private array $imgSrc = [
                            "'self'",
                            "data:",
-                           "https://bartonphillips.net/",
-                           "https://bartonlp.com/otherpages/",
-                           "https://web-platforms.sfo2.cdn.digitaloceanspaces.com/WWW/Badge%203.svg"
+                           "https://bartonphillips.net",
+                           "https://web-platforms.sfo2.cdn.digitaloceanspaces.com/WWW/Badge%203.svg",
                           ];
   private array $styleSrc = [
                              "'self'",
-                             "https://bartonphillips.net/"
+                             "https://bartonphillips.net",
                             ];
+  private array $frameSrc = [
+                             "'self'",
+                            ];
+  private array $fontSrc = [
+                            "'self'",
+                            "https://bartonphillips.net",
+                           ];
   private array $cspReportUri = [
                                  "https://bartonlp.com/otherpages/cspreport.php"
                                 ];
-  private array $frameSrc = [
-                             "'self'"
-                            ];
 
   use UserAgentTools; // This is a trait for isMe(), isMyIp(), isBot(), setSiteCookie() and getIp().
                       // Putting it here means these are available to the entire hierarchy.
@@ -270,7 +278,11 @@ class dbPdo extends PDO {
                                        $this->frameSrc,
                                        $site->cspFrameSrc ?? []
                                       );
-
+    $fontSrc = $this->mergeCspSources(
+                                      $this->fontSrc,
+                                      $site->cspFontSrc ?? []
+                                     );
+    
     $styleSrc[] = "'nonce-{$this->cspNonce}'";
     $styleSrc = array_values(array_unique($styleSrc));
 
@@ -278,8 +290,8 @@ class dbPdo extends PDO {
     $scriptSrc = array_values(array_unique($scriptSrc));
 
     $reportUri = implode(" ",
-                          $site->cspReportUri ?? $this->cspReportUri
-                         );
+                         $site->cspReportUri ?? $this->cspReportUri
+                        );
     
     $policy = [
                "default-src " . implode(" ", $this->defaultSrc),
@@ -287,7 +299,8 @@ class dbPdo extends PDO {
                "script-src " . implode(" ", $scriptSrc),
                "style-src " . implode(" ", $styleSrc),
                "img-src " . implode(" ", $imgSrc),
-               "frame-src " . implode(" ", $frameSrc)
+               "frame-src " . implode(" ", $frameSrc),
+               "font-src " . implode(" ", $fontSrc)
               ];
 
     if($reportUri !== "") {
