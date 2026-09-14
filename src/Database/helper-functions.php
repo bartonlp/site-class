@@ -625,23 +625,53 @@ function addClassesToTableColumns(string $desc, array $columns, string $prefix =
     }
   }
   
-  return preg_replace_callback('~<tr>(.*?)</tr>~s', function($matches) use ($map) {
+  $result = preg_replace_callback(
+                                  '~<tr>(.*?)</tr>~s',
+                                  function($matches) use ($map) {
     $tds = explode('</td>', $matches[1]);
-    foreach($tds as $i => &$td) {
+
+    foreach ($tds as $i => &$td) {
       $colIndex = $i + 1;
-      if(isset($map[$colIndex])) {
-        if(preg_match('~<td([^>]*)class=[\'"]([^\'"]+)[\'"]~', $td, $m)) {
-          // Append to existing class
+
+      if (isset($map[$colIndex])) {
+        if (preg_match(
+                       '~<td([^>]*)class=[\'"]([^\'"]+)[\'"]~',
+                       $td,
+                       $m
+                      )) {
           $existing = $m[2];
-          $td = preg_replace('~class=[\'"][^\'"]+[\'"]~', "class='$existing {$map[$colIndex]}'", $td);
+
+          $td = preg_replace(
+                             '~class=[\'"][^\'"]+[\'"]~',
+                             "class='$existing {$map[$colIndex]}'",
+                             $td
+                            ) ?? $td;
         } else {
-          // Add new class
-          $td = preg_replace('~<td(.*?)>~', "<td$1 class='{$map[$colIndex]}'>", $td);
+          $td = preg_replace(
+                             '~<td([^>]*)>~',
+                             "<td$1 class='{$map[$colIndex]}'>",
+                             $td
+                            ) ?? $td;
         }
       }
     }
+
+    unset($td);
+
     return '<tr>' . implode('</td>', $tds) . '</tr>';
   }, $desc);
+
+  if ($result === null) {
+    error_log(
+              'addClassesToTableColumns regex error: ' .
+              preg_last_error_msg() .
+              ', input length=' . strlen($desc)
+             );
+
+    return $desc;
+  }
+
+  return $result;
 }
 
 function escapeapos($string) {
