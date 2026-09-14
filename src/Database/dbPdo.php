@@ -56,21 +56,19 @@ class dbPdo extends PDO {
   
   private array $defaultSrc = [
                                "'self'",
-                               "https://bartonphillips.net",
-                               //"https://bartonphillips.com",
-                             ];
+                              ];
   private array $connectSrc = [
                                "'self'",
                                "https://bartonlp.com/otherpages/",
                                "https://maps.googleapis.com/",
-                             ];
+                              ];
   private array $scriptSrc = [
                               "'self'",
                               "https://bartonphillips.com",
                               "https://bartonphillips.net",
                               "https://bartonlp.com",
                               "https://bartonlp.org",
-                              "https://jt-lawnserveice.com",
+                              "https://jt-lawnservice.com",
                               "https://bonnieburch.com",
                               "https://swam.us",
                               "https://bartonphillips.org",
@@ -79,8 +77,10 @@ class dbPdo extends PDO {
                               "https://aspine.bartonphillips.org",
                               "https://hp.bartonphillips.org",
                               "https://code.jquery.com",
-                              "'unsafe-eval'",
-                            ];
+                              "https://maps.googleapis.com",
+                              "https://maps.gstatic.com",
+                              //"'unsafe-eval'",
+                             ];
   private array $imgSrc = [
                            "'self'",
                            "data:",
@@ -98,6 +98,18 @@ class dbPdo extends PDO {
                             "'self'",
                             "https://bartonphillips.net",
                            ];
+  private array $objectSrc = [
+                              "'none'",
+                             ];
+  private array $baseUri = [
+                            "'self'",
+                           ];
+  private array $formAction = [
+                               "'self'",
+                              ];
+  private array $frameAncestors = [
+                                   "'self'",
+                                  ];
   private array $cspReportUri = [
                                  "https://bartonlp.com/otherpages/cspreport.php"
                                 ];
@@ -282,7 +294,23 @@ class dbPdo extends PDO {
                                       $this->fontSrc,
                                       $site->cspFontSrc ?? []
                                      );
-    
+    $objectSrc = $this->mergeCspSources(
+                                      $this->objectSrc,
+                                      $site->cspObjectSrc ?? []
+                                     );
+    $baseUri = $this->mergeCspSources(
+                                      $this->baseUri,
+                                      $site->cspBaseUri ?? []
+                                     );
+    $formAction = $this->mergeCspSources(
+                                         $this->formAction,
+                                         $site->cspFormAction ?? []
+                                        );
+    $frameAncestors = $this->mergeCspSources(
+                                             $this->frameAncestors,
+                                             $site->cspFrameAncestors ?? []
+                                            );
+
     $styleSrc[] = "'nonce-{$this->cspNonce}'";
     $styleSrc = array_values(array_unique($styleSrc));
 
@@ -300,7 +328,11 @@ class dbPdo extends PDO {
                "style-src " . implode(" ", $styleSrc),
                "img-src " . implode(" ", $imgSrc),
                "frame-src " . implode(" ", $frameSrc),
-               "font-src " . implode(" ", $fontSrc)
+               "font-src " . implode(" ", $fontSrc),
+               "object-src " . implode(" ", $objectSrc),
+               "base-uri " . implode(" ", $baseUri),
+               "form-action " . implode(" ", $formAction),
+               "frame-ancestors " . implode(" ", $frameAncestors),
               ];
 
     if($reportUri !== "") {
