@@ -43,13 +43,39 @@ trait WarnToExceptionHandler {
    */
 
   public function warningToExceptionHandler(int $errno, string $errstr, string $errfile, int $errline): bool {
-    if($errno === \E_WARNING) {
-      foreach($this->exceptionTriggers as $fn) {
-        if(str_contains($errstr, $fn)) {
-          throw new \InvalidArgumentException("***Error: $errstr, $errfile, $errline");
-        }
-      }
+    if (!(error_reporting() & $errno)) {
+      // Honor the @ operator.
+      return true;
     }
-    return false; // Let all other warnings behave normally
+
+    if ($errno === \E_WARNING) {
+      $message = sprintf(
+          "[%s] %s in %s on line %d\n",
+          date("Y-m-d H:i:s"),
+          $errstr,
+          $errfile,
+          $errline
+      );
+
+      error_log(
+                $message,
+                3,
+                "/var/www/PHP_WARNINGS.log"
+                //"/storage/Dropbox/www/PHP_WARNINGS.log"
+      );
+
+      foreach ($this->exceptionTriggers as $fn) {
+          if (str_contains($errstr, $fn)) {
+              throw new \InvalidArgumentException(
+                  "***Error: $errstr, $errfile, $errline"
+              );
+          }
+      }
+
+      // Prevent PHP from also putting it in PHP_ERRORS.log.
+      return true;
+    }
+
+    return false;
   }
 }

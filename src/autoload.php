@@ -7,7 +7,7 @@ namespace bartonlp\SiteClass;
 $mydir = dirname($_SERVER['SCRIPT_FILENAME']);
 
 // Standard mask for all versions
-$mask = E_ALL & ~E_DEPRECATED & ~E_WARNING & ~E_NOTICE;
+$mask = E_ALL & ~E_DEPRECATED & ~E_NOTICE; // & ~E_WARNING
 
 // E_STRICT was officially deprecated in 8.4.0
 // Only use it if we are on a version LOWER than 8.4.0

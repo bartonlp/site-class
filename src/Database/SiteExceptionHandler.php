@@ -36,7 +36,7 @@ class SiteExceptionHandler {
   }
 
   /*
-   * handle. When the system shuts down, handle any outstanding errors.
+   * handle. When the system shuts down, handle any errors outstanding.
    */
   public static function shutdownHandler(): void {
     $error = error_get_last();

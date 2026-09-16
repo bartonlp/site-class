@@ -6,7 +6,7 @@ define("MY_IP", "195.252.232.86"); // My personal static IP address through Metr
 define("SITECLASS_DEFAULT_NAME", "https://bartonphillips.net");
 define("SITECLASS_OTHERPAGES", "https://bartonlp.com/otherpages");
 
-define("DEFINES_VERSION", "2.0.0defines-pdo");
+define("DEFINES_VERSION", "2.1.0defines-pdo"); // BLP 2026-09-16 - remove UPLOAD and newbernzig.com and newbern-nc.info
 
 // Only if doSiteClass is true we do FULL database
 
@@ -45,8 +45,6 @@ define("BOTS_SITEBITMAP", [
                           'bartonlp.com' => 4,
                           'bartonlp.org' => 8,
                           'bonnieburch.com' => 0x10,
-                          //'newbernzig.com' => 0x20, // Not used
-                          //'newbern-nc.info' => 0x40,// Not used
                           'jt-lawnservice.com' => 0x80,
                           'swam.us' => 0x100,
                           'NO_SITE' => 0x10000, // This is for entries that have NO_SITE info. 
@@ -60,10 +58,12 @@ define("TRACKER_START", 1); // via javascript but not on an event it is just the
 define("TRACKER_LOAD", 2); // via javascript
 define("TRACKER_NORMAL", 4); // via a GET in header image2 
 define("TRACKER_NOSCRIPT", 8); // via a GET in noscript image3
+
 define("BEACON_VISIBILITYCHANGE", 0x10); // via javascript. Just ran out of bits.
 define("BEACON_PAGEHIDE", 0x20); // via javascript
-define("BEACON_UNLOAD", 0x40); // via javascript
+//define("BEACON_UNLOAD", 0x40); // via javascript
 define("BEACON_BEFOREUNLOAD", 0x80); // via javascript
+
 define("TRACKER_TIMER", 0x100); // via javascript. Recurring every interval via setTimer().
                                 // Increses by 10 seconds for 50 intervals, about 8 min at end.
 define("TRACKER_BOT", 0x200); // via SiteClass if isBot is true
@@ -76,7 +76,7 @@ define("TRACKER_CHECKTRACKER", 0x8000); // BLP 2023-10-20 - via checktracker2.ph
 define("TRACKER_ROBOTS", 0x10000); // via dbPod isBot() if the bots3 table show a robots.php call.
 define("TRACKER_SITEMAP", 0x20000);// via dbPdo isBot() if the bots3 table show a sitemap.php call.
 
-define("BEACON_MASK", BEACON_VISIBILITYCHANGE | BEACON_PAGEHIDE | BEACON_UNLOAD | BEACON_BEFOREUNLOAD);
+define("BEACON_MASK", BEACON_VISIBILITYCHANGE | BEACON_PAGEHIDE | BEACON_BEFOREUNLOAD);  /*| BEACON_UNLOAD*/
 
 // This is used in dbPdo in the isBot() function to take apart the BOTS_... and
 // TRACKER_... values. If there is no TRACKER_... value that matches a BOTS_... value then null.
@@ -91,7 +91,7 @@ define("BOTS_ROBOTMAP", [
                          BOTS_VISIBILITYCHANGE => BEACON_VISIBILITYCHANGE,
                          BOTS_PAGEHIDE => BEACON_PAGEHIDE,
                          BOTS_BEFOREUNLOAD => BEACON_BEFOREUNLOAD,
-                         BOTS_UNLOAD => BEACON_UNLOAD,
+                         //BOTS_UNLOAD => BEACON_UNLOAD,
                          BOTS_CRON_CHECKTRACKER => null,
                          BOTS_CRON_CHECKVISIBILITY => null,
                          BOTS_HAS_DIFFTIME => null,
@@ -108,8 +108,6 @@ define("MY_HOSTS", [
                     "bartonlp.com",
                     "bartonlp.org",
                     "bonnieburch.com",
-                    //"newbernzig.com", // Not used
-                    //"newbern-nc.info",// Not used
                     "jt-lawnservice.com",
                     "swam.us"
                    ]);

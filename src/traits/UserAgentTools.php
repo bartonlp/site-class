@@ -173,7 +173,7 @@ trait UserAgentTools {
       // TRACKER_BOT. I am going to leave any of the three from above.
       
       if($this->botAsBits & BOTS_HAS_DIFFTIME) { // true if difftime was present
-        logInfo("UserAgentTools isBot, remove bot bit: ip=$ip, agent=$agent, page=$page, line=". __LINE__);
+        logInfo("UserAgentTools: isBot -- remove bot bit from trackerBotInfo, ip=$ip, agent=$agent, page=$page, line=". __LINE__);
         $this->trackerBotInfo &= ~TRACKER_BOT; // BLP 2025-04-14 - If we have difftime remove the bots bit from trackerBotInfo.
         $this->botAsBits &= ~BOTS_SITECLASS; // BLP 2025-04-14 - remove bot from botAsBits.
       } 

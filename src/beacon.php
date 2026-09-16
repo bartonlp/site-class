@@ -19,7 +19,7 @@ CREATE TABLE `badplayer` (
 ) ENGINE=InnoDB AUTO_INCREMENT=2141 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 */
 
-define("BEACON_VERSION", "7.0.0");
+define("BEACON_VERSION", "7.1.0"); // BLP 2026-09-16 - remove BEACON_UNLOAD 
 
 // The normal beacon starts here.
 
@@ -62,7 +62,7 @@ $prevState = $data['prevState'];
 // Here the isMeFalse is passed as a true bool.
 $S->isMeFalse = $data['isMeFalse'];
 
-$msg = strtoupper($type);
+$msg = strtoupper($type); // This is the type in upper case, like PAGEHIDE.
 
 // If we do not have an $id thiss an error.
 
@@ -99,10 +99,12 @@ switch($type) {
     $beacon =  BEACON_PAGEHIDE;
     $botAsBits |= BOTS_PAGEHIDE;
     break;
+/*    
   case "unload":
     $beacon =  BEACON_UNLOAD;
     $botAsBits |= BOTS_UNLOAD;
     break;
+*/    
   case "beforeunload":
     $beacon =  BEACON_BEFOREUNLOAD;
     $botAsBits |= BOTS_BEFOREUNLOAD;
@@ -132,14 +134,16 @@ $botAsBits |= BOTS_COUNTED;
 
 // BLP 2025-02-26 - moved $S->sql below error messages.
 
-$masked = dechex($js & (BEACON_PAGEHIDE | BEACON_UNLOAD | BEACON_BEFOREUNLOAD | BEACON_VISIBILITYCHANGE));
+$masked = dechex($js & (BEACON_PAGEHIDE | BEACON_BEFOREUNLOAD | BEACON_VISIBILITYCHANGE)); // | BEACON_UNLOAD 
+
+// NOTE: {$msg}{1,2,4} will be PAGEHIDE, BEFOREUNLOAD and VISIBILITYCHANGE
 
 if(!$S->isMyIp($ip) && $DEBUG) {
   if($type == 'visibilitychange') {
     logInfo("beacon {$msg}2: id=$id, ip=$ip, site=$site, page=$thepage, state=$state, prevState=$prevState, ".
             "botAsBits=$botAsBits, jsin=$java, jsout=$js2, difftime=$difftime, line=" . __LINE__);
   } else {
-    if(($js & (BEACON_PAGEHIDE | BEACON_UNLOAD | BEACON_BEFOREUNLOAD)) !== 0) {
+    if(($js & (BEACON_PAGEHIDE | BEACON_BEFOREUNLOAD)) !== 0) { // | BEACON_UNLOAD 
       logInfo("beacon {$msg}3: id=$id, ip=$ip, site=$site, page=$thepage, state=$state, prevState=$prevState, ".
               "botAsBits=$botAsBits, jsin=$java, jsout=$js2, difftime=$difftime, line=" . __LINE__);
     }
