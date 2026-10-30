@@ -2,28 +2,32 @@
 /* HELPER FUNCTIONS. Well tested and maintained */
 // BLP 2025-12-30 - added escapeOnlyScripts()
 
-define("HELPER_FUNCTION_VERSION", "2.0.0"); 
+define("HELPER_FUNCTION_VERSION", "2.0.3"); 
 
-$DEBUG = true;
+$HELPER_DEBUG = true;
 
 /**
  * Helper Functions
  */
 
-// Return the helper version
-
+/**
+ * Return the helper version
+ */
 if(!function_exists("getVersion")) {
   function getVersion() {
     return HELPER_FUNCTION_VERSION;
   }
 }
 
-// vardump makes value readable
-// This now uses PHP_SAPI to determin if we should use <pre> for websites.
-
+/**
+ * vardump makes value readable
+ * This now uses PHP_SAPI to determin if we should use <pre> for websites.
+ */
 function vardump() {
   $args = func_get_args();
-
+  $v = '';
+  $msg = '';
+  
   if(count($args) > 1 && is_string($args[0])) {
     $msg = array_shift($args);
     //$msg = "<b>$msg:</b>\n";
@@ -38,11 +42,14 @@ function vardump() {
   }
 }
 
-// As above but does not escape the lt/gt or do any HTML.
-
+/**
+ * As above but does not escape the lt/gt or do any HTML.
+ */
 function vardumpNoEscape() {
   $args = func_get_args();
-
+  $msg = '';
+  $v = '';
+  
   if(count($args) > 1 && is_string($args[0])) {
     $msg = array_shift($args);
     $msg = "$msg:\n";
@@ -53,12 +60,15 @@ function vardumpNoEscape() {
   echo "$msg$v\n";
 }
 
-// BLP 2023-10-04 - varexport makes value readable
-// BLP 2024-05-24 -
-
+/**
+ * BLP 2023-10-04 - varexport makes value readable
+ * BLP 2024-05-24 -
+ */
 function varexport() {
   $args = func_get_args();
-
+  $msg = '';
+  $v = '';
+  
   if(count($args) > 1 && is_string($args[0])) {
     $msg = array_shift($args);
     //$msg = "<b>$msg:</b>\n";
@@ -73,11 +83,14 @@ function varexport() {
   }
 }
 
-// As above but does not escape the lt/gt or do any HTML.
-
+/**
+ * As above but does not escape the lt/gt or do any HTML.
+ */
 function varexportNoEscape() {
   $args = func_get_args();
-
+  $msg = '';
+  $v = '';
+  
   if(count($args) > 1 && is_string($args[0])) {
     $msg = array_shift($args);
     $msg = "$msg:\n";
@@ -102,8 +115,9 @@ function stripComments($x) {
   return preg_replace($pat, "", $x);
 }
 
-// Put a line with escaping
-
+/**
+ * Put a line with escaping
+ */
 if(!function_exists('put')) {
   function put($msg) {
     $msg = escapeltgt($msg);
@@ -111,8 +125,9 @@ if(!function_exists('put')) {
   }
 }
 
-// Put a line with no escaping
-
+/**
+ * Put a line with no escaping
+ */
 if(!function_exists('putNoEscape')) {
   function putNoEscape($msg) {
     echo "<pre>$msg</pre>";
@@ -126,7 +141,6 @@ if(!function_exists('putNoEscape')) {
  * @param array|string $value either a string or an array of strings/arrays ...
  * @return original $value stripped clean of slashes.
  */
-
 if(!function_exists('stripSlashesDeep')) {
   function stripSlashesDeep($value) {
     $value = is_array($value) ? array_map('stripSlashesDeep', $value) : stripslashes($value); 
@@ -134,8 +148,9 @@ if(!function_exists('stripSlashesDeep')) {
   }
 }
 
-// This does a deep conversion from an object to an array
-
+/**
+ * This does a deep conversion from an object to an array
+ */
 if(!function_exists('objectToArrayDeep')) {
   function objectToArrayDeep($obj) {
     if(is_object($obj)) {
@@ -153,15 +168,16 @@ if(!function_exists('objectToArrayDeep')) {
   }
 }
 
-// This does a deep conversion from an array to an object
-
+/**
+ * This does a deep conversion from an array to an object
+ */
 function arrayToObjectDeep($array) {
   if(is_array($array)) {
     $array = (object) $array;
   }
 
   if(is_object($array)) {
-    $new = new StdClass;
+    $new = new stdClass;
     foreach($array as $key=>$val) {
       $new->$key = arrayToObjectDeep($val);
     }
@@ -171,16 +187,18 @@ function arrayToObjectDeep($array) {
   return $new;
 }
 
-// Change < and > into "&lt;" and "&gt;" entities
-
+/**
+ * Change < and > into "&lt;" and "&gt;" entities
+ */
 function escapeltgt($value) {
   $value = preg_replace(array("/</", "/>/"), array("&lt;", "&gt;"), $value);
   return $value;
 }
 
-// Change <script> etc to &lt; script &gt; etc.
-// BLP 2025-12-30 -
-
+/**
+ * Change <script> etc to &lt; script &gt; etc.
+ * BLP 2025-12-30 -
+ */
 function escapeOnlyScripts(string $text):string {
     // 1. Define what we are looking for (The Patterns)
     $search = [
@@ -200,13 +218,17 @@ function escapeOnlyScripts(string $text):string {
     return preg_replace($search, $replace, $text);
 }
 
-// This is called from dbPdo.class.php at my_exceptionhandler($e)
-
+/**
+ * This is called from dbPdo.class.php at my_exceptionhandler($e)
+ */
 function ErrorGetId() {
-  if($_COOKIE['SiteId']) {
+  if($_COOKIE['SiteId'] ?? null) {
     $siteId = $_COOKIE['SiteId'];
   }
 
+  $_SERVER['REMOTE_ADDR'] ??= null;
+  $_SERVER['HTTP_USER_AGENT'] ??= null;
+  
   if(empty($siteId)) {
     // This is the generic version
     $id = "ip={$_SERVER['REMOTE_ADDR']}, agent={$_SERVER['HTTP_USER_AGENT']}";
@@ -217,9 +239,9 @@ function ErrorGetId() {
   return $id;
 }
 
-// BLP 2023-06-21 -
-// array_deep()
-
+/**
+ * array_deep()
+ */
 function array_deep($a) {
   if(is_array($a)) {
     $a = array_map('array_deep', $a);
@@ -247,15 +269,14 @@ function array_deep($a) {
   return $a;
 }
 
-// These two new function can encode and decode things like the site field in the new bots table.
-// It is a bitmap of the site domains. See defines.php for the site bitmap.
-
-// Endoce an array using a map.
-// @param $ar is the input array of strings to encode.
-// @param $map is the bitmap array with 'value'=>bit entries.
-// @return $bitmask
-// BLP 2025-04-03 - 
-
+/**
+ * These two new function can encode and decode things like the site field in the new bots table.
+ * It is a bitmap of the site domains. See defines.php for the site bitmap.
+ * Endoce an array using a map.
+ * @param $ar is the input array of strings to encode.
+ * @param $map is the bitmap array with 'value'=>bit entries.
+ * @return $bitmask
+ */
 function encodeArray(array $ar, array $map): int {
   $bitmask = 0;
 
@@ -270,12 +291,12 @@ function encodeArray(array $ar, array $map): int {
   return $bitmask; // This has a bit set for each of the input array's strings.
 }
 
-// Decode bit map
-// @param $bitmask is an integer bitmask to be decoded
-// @param $map is the decoding array
-// @retun $result array with the decoded values.
-// BLP 2025-04-03 - 
-
+/**
+ * Decode bit map
+ * @param $bitmask is an integer bitmask to be decoded
+ * @param $map is the decoding array
+ * @retun $result array with the decoded values.
+ */
 function decodeSites(int $bitmask, array $map): array {
   $result = []; // start with an empty array
 
@@ -291,9 +312,10 @@ function decodeSites(int $bitmask, array $map): array {
   return $result;
 }
 
-// Build the Error Constance map.
-// map is key=>value.
-
+/**
+ * Build the Error Constance map.
+ * map is key=>value.
+ */
 function buildErrorConstantMap(string $prefix='BOTS_', string $section='user'): array {
   $map = array_filter(
                       get_defined_constants(true)[$section] ?? [],
@@ -303,9 +325,10 @@ function buildErrorConstantMap(string $prefix='BOTS_', string $section='user'): 
   return $map; // return name=>type
 }
 
-// Given the error $type as an integer form functions like error_get_last() etc.
-// Get the error constant as a string like 'E_Error' or E_Warning' etc.
-
+/**
+ * Given the error $type as an integer form functions like error_get_last() etc.
+ * Get the error constant as a string like 'E_Error' or E_Warning' etc.
+ */
 function getErrorConstantName(int $type, string $prefix='BOTS_', string $section='user'): string {
   $kvmap = array_filter(
                       get_defined_constants(true)[$section] ?? [],
@@ -321,13 +344,14 @@ function getErrorConstantName(int $type, string $prefix='BOTS_', string $section
   return $vkmap[$type] ?? "UNKNOWN ($type)";
 }
 
-// Helper for preg_match that lets me look into an array of items.
-// @param: $pattern string. Search patteren.
-// @param: $inputs array. An array of items to seach through.
-// @return: bool.
-// @side-affect: $m array if any matches. The array is zero based and if NOT empty $m[0] is the
-// first item in the array and $m[1] the second etc.
-
+/**
+ * Helper for preg_match that lets me look into an array of items.
+ * @param: $pattern string. Search patteren.
+ * @param: $inputs array. An array of items to seach through.
+ * @return: bool.
+ * @side-affect: $m array if any matches. The array is zero based and if NOT empty $m[0] is the
+ * first item in the array and $m[1] the second etc.
+ */
 function preg_match_any(string $pattern, array $inputs, ?array &$m=null): bool {
   foreach ($inputs as $input) {
     if(preg_match($pattern, $input)) {
@@ -345,9 +369,11 @@ function preg_match_any(string $pattern, array $inputs, ?array &$m=null): bool {
  * @return: array. [$browser, $isBot]. $browser is a name for the browser plus the name of the engine
  *   seperated by a comma. $isBot is a bool indicating if we think this agent is a bot.
  * This helper function does NO database logic.
- **/
-
+ */
 function getBrowserInfo(string $agent): array {
+  $botbits = 0;
+  $trackerbits = 0;
+  
   if(empty($agent)) {
     $botbits = BOTS_NOAGENT;
 
@@ -407,7 +433,7 @@ function getBrowserInfo(string $agent): array {
         $browser = 'Konqueror'; break;
       default:
         $browser = 'Unknown';
-        if($DEBUG) error_log("helper-functions Unrecognized browser: agent=$agent, line=". __LINE__);
+        if($HELPER_DEBUG) error_log("helper-functions Unrecognized browser: agent=$agent, line=". __LINE__);
     }
   }
 
@@ -467,7 +493,7 @@ function getBrowserInfo(string $agent): array {
          ];
 }
 
-/*
+/**
  * xjson_decode. Decodes a json string and throws an exception if there is a problem
  * @param: string $exp
  * @param: bool $assoc. Defalt false
@@ -476,12 +502,11 @@ function getBrowserInfo(string $agent): array {
  * @return: array|object
  * On failure throws an exception.
  */
-
 function xjson_decode(string $exp, bool $assoc=false, int $depth=512, int $flag=JSON_THROW_ON_ERROR): mixed {
   return json_decode($exp, $assoc, $depth, $flag);
 }
 
-/*
+/**
  * xjson_encode. Encodes a PHP value (variable) and throws an exception if there is a problem
  * @param: mixed $exp
  * @param: int $flag. Default JSON_THROW_ON_ERROR
@@ -489,23 +514,21 @@ function xjson_decode(string $exp, bool $assoc=false, int $depth=512, int $flag=
  * @return: string
  * On failure throws an exception.
  */
-
 function xjson_encode(mixed $exp, int $flag=JSON_THROW_ON_ERROR, int $depth=512): string {
   return json_encode($exp, $flag, $depth);
 }
 
-/*
+/**
  * br2nl. Change <br> to \n
  * @param: string $input
  * @return: string
  */
-
 function br2nl(string $input): string {
   return preg_replace('~<br\s*/?>~i', "\n", $input);
 }
 
-/*
- *
+/**
+ * addClassToTableColumns_dom_x
  */
 function addClassesToTableColumns_dom_x(string $desc, array $columns, string $prefix=''):string {
   $map = [];
@@ -555,7 +578,9 @@ function addClassesToTableColumns_dom_x(string $desc, array $columns, string $pr
   return $out;
 }
 
-
+/**
+ * addClassesToTableColumns_dom
+ */
 function addClassesToTableColumns_dom(string $desc, array $columns, string $prefix=''):string {
   // Build two maps: base (unprefixed) and target (prefixed)
   $baseMap   = []; // [colIndex => 'id' | 'site' | ...]
@@ -610,6 +635,9 @@ function addClassesToTableColumns_dom(string $desc, array $columns, string $pref
   return $out;
 }
 
+/**
+ * addClassesToTableColumns
+ */
 function addClassesToTableColumns(string $desc, array $columns, string $prefix = ''): string {
   // Convert from list to 1-based map if needed
 
@@ -674,6 +702,9 @@ function addClassesToTableColumns(string $desc, array $columns, string $prefix =
   return $result;
 }
 
+/**
+ * escapeapos
+ */
 function escapeapos($string) {
     return str_replace("'", "\\'", $string);
 }
@@ -698,12 +729,58 @@ function escapeaposDeep(string $value): string {
 
 /**
  * Log important information
+ * NOTE: logInfo does not exit!!!
  *
  * @param string $info The information to log.
  */
-function logInfo(string $info) {
+function logInfo(string $info, int $line=null):void {
   if(!str_contains($info, ':')) {
     $info = "(MESSAGE) $info";
   }
+  if($line) {
+    $info .= ", line=$line";
+  }
   error_log("$info");
+}
+
+/**
+ * Check $mysitemap is valid.
+ *
+ */
+function isMysitemapValid($mysitemap):void {
+  if(PHP_SAPI === 'cli') {
+    return;
+  }
+  
+  $ip_real = $_SERVER['REMOTE_ADDR'] ?? 'NOT SET';
+
+  if(basename($mysitemap) !== "mysitemap.json") {
+    throw new \InvalidArgumentException("mysitemap.json: Not Found ($mysitemap) ip_real=$ip_real. Line=" . __LINE__);
+  }
+
+  $domain = strtolower(parse_url($mysitemap, PHP_URL_HOST) ?: '');
+
+  // Remove an optional leading "www.".
+  $domain = preg_replace('/^www\./', '', $domain);
+
+  $validDomains = [
+                   'bartonphillips.com',
+                   'bartonphillips.net',
+                   'bartonlp.com',
+                   'bartonlp.org',
+                   'bonnieburch.com',
+                   'bartonphillips.org',
+                   'rpi.bartonphillips.org',
+                   'spin.bartonphillips.org',
+                   'hp.bartonphillips.org',
+                   'aspine.bartonphillips.org',
+                   'jt-lawnservice.com',
+                   'swam.us',
+                  ];
+
+  if(in_array($domain, $validDomains, true)) {
+    return;
+  } else {
+    throw new \InvalidArgumentException("mysitemap.json: Not Valid ($mysitemap) ip_real=$ip_real. Line=" . __LINE__);
+  }
 }

@@ -23,7 +23,7 @@ define("WHATISLOADED_VERSION", "1.0.2whatis-pdo"); // BLP 2024-01-12 - Pdo back 
         
     public function __construct() {
       // BLP 2024-01-20 - both siteload.php and autoload.php have 'namespace bartonlp\siteload'.
-      $this->site = \bartonlp\siteload\getSiteloadVersion();
+      $this->site = \bartonlp\SiteClass\getinfo::getVersion();
 
       $this->siteClass = \SiteClass::getVersion();
       $this->database = \Database::getVersion();

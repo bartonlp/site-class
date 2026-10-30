@@ -1,5 +1,6 @@
 <?php
 $_site = require_once getenv("SITELOADNAME");
+error_reporting($mask);
 $S = new SiteClass($_site);
 
 $S->banner = "<h1>SiteClass (version 7+ Psr-4 and PDO),<br>Database and dbPdo Methods</h1>";

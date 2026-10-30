@@ -1,5 +1,6 @@
 <?php
 $_site = require_once getenv("SITELOADNAME");
+error_reporting($mask);
 $S = new SiteClass($_site);
 $S->banner = "<h1>Footer</h1>";
 $S->msg2 = "<br>Contact me <a href='mailto:bartonphillips@gmail.com'>bartonphillips@gmail.com</a>";

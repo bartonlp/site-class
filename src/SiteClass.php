@@ -13,7 +13,7 @@ use bartonlp\SiteClass\Database\Database;
  * @file SiteClass.class.php
  * @package SiteClass
  */
-define("SITE_CLASS_VERSION", "7.1.0"); // BLP 2026-09-04 - csp
+define("SITE_CLASS_VERSION", "7.2.0"); // BLP 2026-10-08 - 
 
 // One class for all my sites
 /**
@@ -32,26 +32,6 @@ define("SITE_CLASS_VERSION", "7.1.0"); // BLP 2026-09-04 - csp
  * @see https://github.com/bartonlp/site-class My GitHub repository
  */
 class SiteClass extends Database {
-  // Give these default values incase they are not mentioned in mysitemap.json.
-  // Note they could still be null from mysitemap.json!
-
-  /**
-   * Whether to display the hit counter widget.
-   *
-   * If true, the hit count will be shown in the counter widget.
-   * @var bool 
-   */
-  public $count = true;
-
-  /**
-   * The document type declaration (e.g., `<!DOCTYPE html>`).
-   *
-   * Starts with a default value unless overridden.
-   *
-   * @var string
-   */
-  public $doctype = "<!DOCTYPE html>";
-
   /**
    * SiteClass constructor.
    *
@@ -154,7 +134,8 @@ class SiteClass extends Database {
     // Instantiate a stdClass so we can pass things to the headFile.
     
     $h = new \stdClass;
-
+    $h->cssLink = null;
+    
     $h->base = $this->base ? "<base href='$this->base'>" : null;
 
     // All meta tags
@@ -205,9 +186,6 @@ class SiteClass extends Database {
     // The rest, $h->link, $h->script and $h->extra need to have the full '<link' or '<script' tags
     // in the variables.
 
-    // BLP 2026-09-03 - h_script, h_extra and link will not be fixed
-    // they should decide if they need to be nonce or not.
-    
     $h->script = $this->h_script ? $this->h_script : null;
     $h->extra = $this->h_extra ? $this->h_extra : null;
     $h->link = $this->link ? $this->link : null;
@@ -223,7 +201,6 @@ class SiteClass extends Database {
     
     if($this->nojquery !== true) {
       // Add the jQuery info and the JavaScript var items.
-      // BLP 2025-04-26 - Add id to jQuery so I can locate it in tracker.js and add the csstest.
       
       $jQuery = <<<EOF
   <!-- BLP 2026-07-31 - Latest version 4.0.0 and migrate 4.0.2-->
@@ -233,16 +210,7 @@ class SiteClass extends Database {
 EOF;
 
       $this->trackerLocationJs = $this->trackerLocationJs ?? SITECLASS_OTHERPAGES."/js/tracker.js";
-      // BLP 2026-09-03 - not sure
-      //$this->trackerLocationJs = $this->cacheBuster($this->trackerLocationJs);
-      
-      // add the location of the logging.js and logging.php files.
-      
       $this->interactionLocationJs = $this->interactionLocationJs ?? SITECLASS_OTHERPAGES."/js/logging.js";
-      // BLP 2026-09-03 - not sure
-      //$this->interactionLocationJs = $this->cacheBuster($this->interactionLocationJs);
-      // Add a cache buster
-
       $this->interactionLocationPhp = $this->interactionLocationPhp ?? SITECLASS_OTHERPAGES."/logging.php";
       
       // tracker.php and beacon.php MUST be symlinked in bartonlp.com/otherpages
@@ -467,7 +435,6 @@ EOF;
   public function getPageBanner():string {
     $b = new \stdClass; // b is for banner
 
-    // BLP 2026-05-29 - 
     $b->mainTitle = $this->banner ?? ($this->mainTitle !==null ? $this->mainTitle :
                                       ($this->mainTitle != "" ? $this->mainTitle : "<h1>$this->title</h1>"));
 
@@ -476,18 +443,6 @@ EOF;
 
     if($this->noTrack !== true) {
       $trackerLocation = $this->trackerLocation ?? SITECLASS_OTHERPAGES."/tracker.php";
-
-      // BLP 2026-08-05 - removed $b->image{1,2}
-      //$b->image1 = "<!-- Image1 is provided by tracker.js -->\n";
-      /*$b->image2 = "<img id='headerImage2' alt='headerImage2' src='$trackerLocation?$mypage".
-                   "image=/images/noscript.svg&amp;".
-                   "mysitemap=$this->mysitemap' alt='NO SCRIPT'>";*/
-
-      // We start out with the <img id='headerImage2'> having the NO SCRIPT logo, because this will
-      // be changed by tracker.js if the user has Javascript.
-
-      $mypage = $this->doSiteClass ? "page=normal&amp;id=$this->LAST_ID&amp;" : null;
-      $myscript = $this->doSiteClass ? "page=noscript&amp;$this->LAST_ID&amp;" : null;
     }
 
     $b->logoAnchor = $this->logoAnchor ?? "https://www.$this->siteDomain";
@@ -579,23 +534,25 @@ EOF;
     // Need to check each one of the scripts to see if it needs a cacheBuster.
     // BLP 2026-09-03 - same as preceding.
     
-    $f->script = $this->b_script ? $this->b_script : null;
-    $f->extra = $this->b_extra ? $this->b_extra : null;
+    $f->script = $this->b_script ??= null;
+    $f->extra = $this->b_extra ??= null;
     
     // counterWigget is available to the footerFile to use if wanted.
     
-    if($this->noCounter !== true) {
+    if(($this->noCounter ?? null) !== true) {
       $counterWigget = $this->getCounterWigget($this->ctrmsg); // ctrmsg may be null which is OK
     }
 
     // Lastmod is also available to footerFile to use if wanted.
 
-    if($this->noLastmod !== true) {
+    if(($this->noLastmod ?? null) !== true) {
       $lastmod = "Last Modified: " . date("M j, Y H:i", getlastmod());
     }
 
     // Add noGeo
 
+    $geo = null;
+    
     if($this->noGeo !== true && $this->noTrack !== true) {
       $geo = $this->geoLocation ?? SITECLASS_DEFAULT_NAME."/js";
 
@@ -728,7 +685,7 @@ EOF;
    *  we do it. Otherwise just a normal method.
    */
   private function webServer():int {
-    if($this->webServer === true) {
+    if(($this->webServer ?? null) === true) {
       $url = "https://bartonlp.com/otherpages/doWebserver.php"; 
 
       $site = $this->siteName;
@@ -769,7 +726,7 @@ EOF;
 
     $result = json_decode($result, true);
 
-    if($result->num === 0) {
+    if(($result->num ?? null) === 0) {
       error_log("SiteClass addInsert: Error=0, type=$type, site=$site, ip=$ip, agent=$agent, line=" . __LINE__);
       exit;
     }

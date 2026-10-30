@@ -3,11 +3,14 @@
 // It must be with the same file as we use.
 
 namespace bartonlp\SiteClass;
+use bartonlp\SiteClass\Database\ErrorClass;
+
+ini_set('error_log', '/home/barton/php-logs/PHP_ERRORS.log'); // Set this first. This uses /home/barton/php-logs.
 
 $mydir = dirname($_SERVER['SCRIPT_FILENAME']);
 
 // Standard mask for all versions
-$mask = E_ALL & ~E_DEPRECATED & ~E_NOTICE; // & ~E_WARNING
+$mask = E_ALL & ~E_DEPRECATED & ~E_NOTICE & ~E_WARNING; // Don't allow WARNINGS, later we will allow them.
 
 // E_STRICT was officially deprecated in 8.4.0
 // Only use it if we are on a version LOWER than 8.4.0
@@ -16,7 +19,8 @@ if (PHP_VERSION_ID < 80400) {
 }
 
 error_reporting($mask);
-define("SITELOAD_VERSION", "1.1.1autoload-pdo"); // BLP 2026-06-30 - Add change
+
+define("SITELOAD_VERSION", "1.1.1autoload-pdo");
 define("SITECLASS_DIR", __DIR__);
 
 if($mysiteload !== true) {
@@ -37,7 +41,7 @@ if($mysiteload !== true) {
   }
   if(spl_autoload_register('bartonlp\SiteClass\_callback') === false) exit("Can't Autoload");
 } else {
-  // I do composer. BLP 2026-06-30 - 
+  // I do composer. This has vendor/bartonlp/site-class
   require_once SITECLASS_DIR."/../../../autoload.php";
 }
 // BLP 2026-06-30 - 
@@ -56,7 +60,6 @@ class_alias('\bartonlp\SiteClass\Database\dbTables', 'dbTables');
 ob_start();
 Database\SiteExceptionHandler::init();
 
-//if(!class_exists("getinfo")) {
 class getinfo {
   private $docroot;
   private $mydir;
@@ -126,7 +129,8 @@ class getinfo {
 <h1>NO 'mysitemap.json' Found</h1>
 <p>To run {$_SERVER['PHP_SELF']} you must have a 'mysitemap.json' somewhere within the Document Root.</p>
 EOF;
-        error_log("ERROR: siteload.php. No 'mysitemap.json' found in " . getcwd() . " for file {$_SERVER['PHP_SELF']}. DocRoot: $docroot");
+        error_log("ERROR: siteload.php. No 'mysitemap.json' found in " . getcwd() .
+                  " for file {$_SERVER['PHP_SELF']}. DocRoot: $docroot");
         exit();
       }
 
@@ -146,7 +150,6 @@ EOF;
     return $this->_site;
   }
 }
-//}
 
 $_site = (new \bartonlp\SiteClass\getinfo())->getSite();
 
@@ -155,17 +158,34 @@ $_site = (new \bartonlp\SiteClass\getinfo())->getSite();
 if(is_null($_site)) {
   echo <<<EOF
 <h1>JSON ENCODING ERROR</h1>
-<p>Check mysitemap.json for an ilegal construct!</p>
+<p>Check mysitemap.json for an illegal construct!</p>
 EOF;
 
   // BLP 2022-01-12 -- try to make error log message more helpful
   
   if(is_string($ret)) {
-  error_log("ERROR: siteload.php. Return form findsitemap() is a string. ".
-            "However json_decode() returned NULL. JSON ENCODING ERROR");
+    error_log("ERROR: siteload.php. Return form findsitemap() is a string. ".
+              "However json_decode() returned NULL. JSON ENCODING ERROR");
   } else {
     error_log("ERROR: siteload.php. Return from findsitemap() is NOT a string. SOMETHING WENT WRONG SOMEWHERE");
   }
   exit();
 }
+
+// Apply errorMode settings from mysitemap.json.
+
+foreach($_site->errorMode ?? [] as $name => $value) {
+  if(!is_bool($value)) {
+    continue;
+  }
+
+  $method = 'set' . ucfirst($name);
+
+  if(method_exists(ErrorClass::class, $method) && is_callable([ErrorClass::class, $method])) {
+    ErrorClass::$method($value);
+  }
+}
+
+error_reporting(error_reporting() | E_WARNING); // Allow WARNINGS
+isMysitemapValid($_site->mysitemap);
 return $_site;

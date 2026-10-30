@@ -192,9 +192,6 @@ jQuery(document).ready(function($) {
     $("header a:first-of-type").after(picture);
   }
   
-  // BLP 2023-08-10 - At this point we may or may not have a second
-  // item in header.
-  
   console.log("VARIABLES -- thesite: " + thesite + ", theip: " + theip + ", thepage: " + thepage + ", lastId: " + lastId +
               ", isMeFalse: " + isMeFalse + ", phoneImg: " + phoneImg + ", desktopImg: " + desktopImg +
               ", phoneImg2: " + phoneImg2 + ", desktopImg2: " + desktopImg2 + ", mysitemap: " + mysitemap);
@@ -208,6 +205,7 @@ jQuery(document).ready(function($) {
   let ref = document.referrer; // Get the referer which we pass to 'start'
 
   // Do START.
+  // This is an ajax and will return. LOAD may happen.
   
   $.ajax({
     url: trackerUrl,
@@ -222,8 +220,8 @@ jQuery(document).ready(function($) {
     }
   });
 
-  /********************/
-  /* Lifestyle Events */
+  /**************************/
+  /* Lifestyle Events Start */
 
   const getState = () => {
     if(document.visibilityState === 'hidden') {
@@ -279,9 +277,12 @@ jQuery(document).ready(function($) {
       logStateChange('terminated', 'pagehide');
     }
   });
-  /* End of lifestyle events. */
-  
-  // On the load event
+
+  /* Lifestyle Events End */
+  /************************/
+
+  // Do LOAD
+  // This is on("load" and it may or may not happen.
   
   $(window).on("load", function(e) {
     $.ajax({
@@ -301,17 +302,32 @@ jQuery(document).ready(function($) {
   // These are the exit codes as the page disapears.
 
   //**** BLP 2026-07-31 - remove unload
-  //$(window).on("visibilitychange pagehide unload beforeunload",
-  //function(e) {
+  // These may or may not happen because 'on('.
+  
   $(window).on("visibilitychange pagehide beforeunload", function(e) {
     // Can we use beacon?
 
     if(navigator.sendBeacon) { // If beacon is supported by this client we will always do beacon.
-      navigator.sendBeacon(beaconUrl, JSON.stringify({'id':lastId, 'type': e.type, 'site': thesite, 'ip': theip, 'agent': theagent,
-        'thepage': thepage, 'isMeFalse': isMeFalse, 'state': state, 'prevState': prevState}));
+      navigator.sendBeacon(beaconUrl,
+                           JSON.stringify({
+        'id':lastId,
+        'type': e.type,
+        'site': thesite,
+        'ip': theip,
+        'agent': theagent,
+        'thepage': thepage,
+        'isMeFalse': isMeFalse,
+        'state': state,
+        'prevState': prevState
+      }));
       
-      console.log("beacon " + e.type + ", "+thesite+", "+thepage+", state="+state+", prevState="+prevState+ ", " + makeTime());
-    } else { // This is only if beacon is not supported by the client (which is infrequently. This can happen with MS-Ie, tor and old versions of others).
+      console.log("beacon " + e.type + ", "+thesite+", "+thepage+", state="+state+
+                  ", prevState="+prevState+ ", " + makeTime());
+    } else {
+      // This is only if beacon is not supported by the client
+      // (which is infrequently. This can happen with MS-Ie, tor and
+      // old versions of others).
+      
       console.log("Beacon NOT SUPPORTED");
       
       // BLP 2023-08-08 - tracker.php will send an error_log if this

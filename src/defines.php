@@ -73,7 +73,7 @@ define("TRACKER_GOTO", 0x1000); // via webstats.php, webstats.js and bartonlp.co
 define("TRACKER_GOAWAY", 0x2000); // via tracker if called with no info so GoAway
 define("TRACKER_ADDED", 0x4000); // BLP 2025-03-08 - via checkvischange.php via CRON once an hour
 define("TRACKER_CHECKTRACKER", 0x8000); // BLP 2023-10-20 - via checktracker2.php via CRON once every 1/4 hour
-define("TRACKER_ROBOTS", 0x10000); // via dbPod isBot() if the bots3 table show a robots.php call.
+define("TRACKER_ROBOTS", 0x10000); // via dbPdo isBot() if the bots3 table show a robots.php call.
 define("TRACKER_SITEMAP", 0x20000);// via dbPdo isBot() if the bots3 table show a sitemap.php call.
 
 define("BEACON_MASK", BEACON_VISIBILITYCHANGE | BEACON_PAGEHIDE | BEACON_BEFOREUNLOAD);  /*| BEACON_UNLOAD*/

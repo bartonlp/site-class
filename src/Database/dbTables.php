@@ -1,12 +1,12 @@
 <?php
 namespace bartonlp\SiteClass\Database;
 
-define("DBTABLE_CLASS_VERSION", "7.0.0");  
+define("DBTABLE_CLASS_VERSION", "7.0.1");  
 
 // Make database tables given either a SiteClass or Database class object.
 
 class dbTables {
-  private $db;
+  private $db = null;
 
   /**
    * @param class $db. Can be either SiteClass, Database or dbPdo class.
@@ -262,10 +262,10 @@ class dbTables {
     // Create all of the rows
 
     $options = [
-                'rowdesc' => $extra['rowdesc'],
-                'prefix' => $extra['prefix'],
-                'callback' => $extra['callback'],
-                'callback2' => $extra['callback2'], // Only in makeresultrows().
+                'rowdesc' => $extra['rowdesc'] ?? null,
+                'prefix' => $extra['prefix'] ?? null,
+                'callback' => $extra['callback'] ?? null,
+                'callback2' => $extra['callback2'] ?? null, // Only in makeresultrows().
                ];
 
     if($useNew) {
@@ -309,13 +309,13 @@ class dbTables {
 
     return [
             $table, // The first three are numeric keys (0, 1, 2). The rest are 'assoc' keys.
-            $result['result'],
-            $result['num'],
+            $result['result'] ?? null,
+            $result['num'] ?? null,
             'table' => $table,
-            'result' => $result['result'],
-            'num' => $result['num'],
+            'result' => $result['result'] ?? null,
+            'num' => $result['num'] ?? null,
             'header' => $header,
-            'body' => $result['rows'],
+            'body' => $result['rows'] ?? null,
             'footer' => $ftr,
            ];
   }

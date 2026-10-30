@@ -55,6 +55,7 @@ switch($type) {
     }
 
     $data = [];
+    $params = [];
 
     while($row = $db->fetchrow('assoc')) {
       $data[] = $row;

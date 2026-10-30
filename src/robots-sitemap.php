@@ -6,11 +6,10 @@
 // saves it in the bots3 table.
 // NOTE: this file can only be run using PDO with the mysql engine!
 
-define("ROBOT_SITEMAP_VERSION", '4.0.2'); // BLP 2026-04-23 - see date
+define("ROBOT_SITEMAP_VERSION", '4.0.3'); // BLP 2026-10-06 - see date
+$DEBUG_rob_site = false;
 
 $_site = require_once(getenv("SITELOADNAME"));
-//$_site = require_once "/home/barton/site-class/src/autoload.php";
-
 // Do not do Google's Geo mapping products (Maps, Earth, Street View)
 $_site->noGeo = true;
 // Set Development true.
@@ -28,7 +27,7 @@ switch($self) {
     $file = "Sitemap.xml";
     break;
   default:
-    throw new \Throwabe("robots-setemap.php: Invalid value, line=". __LINE__);
+    throw new \Exception("robots-setemap.php: Invalid value, line=". __LINE__);
     break;
 }
 
@@ -38,8 +37,11 @@ if(!file_exists($S->path . "/$file")) {
 }
 
 $info = file_get_contents("./$file");
-header("Content-Type: text/plain");
-echo $info . "\n# From $file\n";
+header("Content-Type: text/plain; charset=UTF-8");
+echo <<<EOF
+$info
+# From $file
+EOF;
 
 // If I have me return or doSiteClass !== true.
 
@@ -51,11 +53,39 @@ $agent = $S->agent;
 $ip = $S->ip;
 
 // Now ONLY use if doSiteClass true.
+// Insert or update logagent.
 
-$S->sql("
-insert into $S->masterdb.logagent (site, ip, agent, count, created, lasttime)
-values('$S->siteName', '$ip', '$agent', 1, now(), now())
-on duplicate key update count=count+1, lasttime=now()");
+$S->sql(
+  "INSERT INTO $S->masterdb.logagent
+   (site, ip, agent, count, created, lasttime)
+   VALUES (:site, :ip, :agent, 1, NOW(), NOW())
+   ON DUPLICATE KEY UPDATE
+     id=LAST_INSERT_ID(id),
+     count=count+1,
+     lasttime=NOW()",
+  [
+    ':site' => $S->siteName,
+    ':ip' => $ip,
+    ':agent' => $agent
+  ]
+);
+
+// Get the logagent ID.
+$id = $S->lastInsertId();
+
+// Insert or update logagent_page.
+$S->sql(
+  "INSERT INTO $S->masterdb.logagent_page
+   (id, page)
+   VALUES (:id, :page)
+   ON DUPLICATE KEY UPDATE
+     count=count+1,
+     lasttime=NOW()",
+  [
+    ':id' => $id,
+    ':page' => $S->self
+  ]
+);
 
 switch(basename($S->self)) {
   case 'robots.php':
@@ -67,7 +97,7 @@ switch(basename($S->self)) {
     $java = TRACKER_SITEMAP;
     break;
   default:
-    throw new \Throwable("robots-setemap.php: Invalid valid, line=". __LINE__);
+    throw new \Exception("robots-setemap.php: Invalid valid, line=". __LINE__);
 }
 
 // Is this a bot? We know that the client looked at the robots.txt but this might not really be a
@@ -89,5 +119,8 @@ isjavascript=isjavascript|$java");
 $S->updateBots3($ip, $agent, $file, $S->siteName, $botBits);
 
 $hexBotBits = dechex($botBits);
-logInfo("$file: ip=$ip, page=$file, site=$S->siteName, robots=$hexBotBits, line=".__LINE__);
+
+if($DEBUG_rob_site === true) {
+  logInfo("$file: ip=$ip, page=$file, site=$S->siteName, robots=$hexBotBits", __LINE__);
+}
 

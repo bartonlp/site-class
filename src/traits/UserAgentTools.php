@@ -88,7 +88,7 @@ trait UserAgentTools {
   public function isBot(?string $agent = null): bool {
     // If forceBot is true anything is a robot.
     
-    if ($this->forceBot === true) {
+    if (($this->forceBot ?? null) === true) {
       $this->isBot = true;
       $this->botAsBits = BOTS_FORCE | BOTS_SITECLASS;
       $this->trackerBotInfo = TRACKER_BOT;
@@ -124,7 +124,7 @@ trait UserAgentTools {
     $this->trackerBotInfo |= $trackerbits;
     
     // New logic to take apart the robots field and 'or' the corresponding values
-    // into $this->bottAs and $this->trackerBotInfo variables which are used later in Database
+    // into $this->botAsBits and $this->trackerBotInfo variables which are used later in Database
     // tracker().
 
     // I use this map to take apart the robots fields from ALL of the bots3 records.
@@ -173,8 +173,11 @@ trait UserAgentTools {
       // TRACKER_BOT. I am going to leave any of the three from above.
       
       if($this->botAsBits & BOTS_HAS_DIFFTIME) { // true if difftime was present
-        logInfo("UserAgentTools: isBot -- remove bot bit from trackerBotInfo, ip=$ip, agent=$agent, page=$page, line=". __LINE__);
-        $this->trackerBotInfo &= ~TRACKER_BOT; // BLP 2025-04-14 - If we have difftime remove the bots bit from trackerBotInfo.
+        logInfo("UserAgentTools WARNING: isBot -- remove bot bit from trackerBotInfo, ".
+                "ip=$ip, agent=$agent, page=$page", __LINE__);
+
+        $this->trackerBotInfo &= ~TRACKER_BOT; // BLP 2025-04-14 -
+                                               //If we have difftime remove the bots bit from trackerBotInfo.
         $this->botAsBits &= ~BOTS_SITECLASS; // BLP 2025-04-14 - remove bot from botAsBits.
       } 
 
@@ -240,7 +243,7 @@ trait UserAgentTools {
     return $this->ip;
   }
 
-    /**
+  /**
    * Insert/Update the MySql bots3 table.
    *
    * @param string $ip
@@ -269,8 +272,8 @@ trait UserAgentTools {
     } catch(\Throwable $e) {
       $err = $e->getCode();
       $errmsg = $e->getMessage();
-      logInfo("Database updateBots3: ip=$ip, agent=$agent, page=$page, robots=$botAsBits, err=$err, errmsg=$errmsg, line=".
-              __LINE__);
+      logInfo("Database updateBots3: ip=$ip, agent=$agent, page=$page, ".
+              "robots=$botAsBits, err=$err, errmsg=$errmsg", __LINE__);
       // BLP 2026-08-01 - RuntimeException not Throwable.
       throw new \RuntimeException(__CLASS__ . " " . __LINE__ . ": $errmsg", $err);
     }

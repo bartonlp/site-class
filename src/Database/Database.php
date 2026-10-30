@@ -139,6 +139,7 @@ class Database extends dbPdo {
   protected function tracker():void {
     $agent = $this->agent;
     $java = 0;
+    $botAsBits = null;
     
     [$browser, $engine, $botbits, $trackerbits, $this->isBot] = getBrowserInfo($agent); // from helper-functions.php
 
@@ -193,7 +194,7 @@ values('$this->siteName', '$page', '$this->ip', '$name',
       
       logInfo("Database browserInfo: id=$this->id, ip=$this->ip, site=$this->siteName, page=$this->self, ".
               "botAsBits=$hexBotAsBits, java=$hexjava, browser=$browser, engine=$engine, isBot=$trueFalse, ".
-              "agent=$this->agent, line=". __LINE__);
+              "agent=$this->agent", __LINE__);
     }
   }
 

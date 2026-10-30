@@ -1,5 +1,6 @@
 <?php
 $_site = require_once getenv("SITELOADNAME");
+error_reporting($mask);
 $S = new SiteClass($_site);
 
 $S->banner = "<h1>Additional Files by SiteClass</h1>";

@@ -40,40 +40,191 @@ trait WarnToExceptionHandler {
 
   /**
    * Internal error handler callback that promotes select warnings to exceptions.
+   * This is using /home/barton/php-logs/PHP_WARNINGS.log.
    */
-
-  public function warningToExceptionHandler(int $errno, string $errstr, string $errfile, int $errline): bool {
-    if (!(error_reporting() & $errno)) {
-      // Honor the @ operator.
+  public function warningToExceptionHandler(
+                                            int $errno,
+                                            string $errstr,
+                                            string $errfile,
+                                            int $errline
+                                           ): bool {
+    if(!(error_reporting() & $errno)) {
       return true;
     }
 
-    if ($errno === \E_WARNING) {
-      $message = sprintf(
-          "[%s] %s in %s on line %d\n",
-          date("Y-m-d H:i:s"),
-          $errstr,
-          $errfile,
-          $errline
-      );
+    if($errno !== E_WARNING) {
+      return false;
+    }
 
-      error_log(
-                $message,
-                3,
-                "/var/www/PHP_WARNINGS.log"
-                //"/storage/Dropbox/www/PHP_WARNINGS.log"
-      );
+    $errfile = str_replace('\\', '/', $errfile);
 
-      foreach ($this->exceptionTriggers as $fn) {
-          if (str_contains($errstr, $fn)) {
-              throw new \InvalidArgumentException(
-                  "***Error: $errstr, $errfile, $errline"
-              );
-          }
-      }
-
-      // Prevent PHP from also putting it in PHP_ERRORS.log.
+    // **********************************
+    /* I can selectivly allow WARNINGS */
+    /*
+    if($this->isSiteClassFile($errfile) && basename($errfile) !== 'tracker.php') {
       return true;
+    }
+    if($this->isSiteClassFile($errfile) && basename($errfile) !== 'beacon.php') {
+      return true;
+    }
+    if($this->isSiteClassFile($errfile)) {
+      return true;
+    }
+    */
+    
+    $protectedUrls = [
+                      '~file_get_contents\(https?://(?:www\.)?bartonphillips\.org/test_examples(?=[/?)])~i',
+                      '~file_get_contents\(https?://(?:www\.)?bonnieburch\.com/marathon(?=[/?)])~i',
+                     ];
+
+    if (str_contains($errstr, '401 Unauthorized')) {
+      foreach ($protectedUrls as $pattern) {
+        if (preg_match($pattern, $errstr) === 1) {
+          $agent = $_SERVER['HTTP_USER_AGENT'] ?? 'Unknown';
+          error_log(
+                    "Auth Required: ip_real=" . ($_SERVER['REMOTE_ADDR'] ?? 'CLI') .
+                    ", source=$errfile:$errline, agent=$agent, warning=$errstr"
+                   );
+          return true;
+        }
+      }
+    }
+
+    foreach($this->exceptionTriggers as $fn) {
+      if(str_contains($errstr, $fn)) {
+        throw new \InvalidArgumentException(
+                                            "***Error: $errstr, $errfile, $errline"
+                                           );
+      }
+    }
+
+    // The loop has ended. Log the warning once.
+    $centralFile = '/home/barton/php-logs/PHP_WARNINGS.log';
+    $computer = \gethostname() ?: 'unknown';
+    $site = $_SERVER['HTTP_HOST'] ?? 'CLI';
+    $ip = $_SERVER['REMOTE_ADDR'] ?? 'CLI';
+    $page = $_SERVER['REQUEST_URI'] ?? 'CLI';
+    
+    $message = sprintf(
+                       "[%s] [WARNING] [%s] [%s] ip=%s, page=%s, %s in %s on line %d\n",
+                       date("d-M-Y H:i:s e"),
+                       $computer,
+                       $site,
+                       $ip,
+                       $page,
+                       $errstr,
+                       $errfile,
+                       $errline
+                      );
+
+    if(is_file('/home/barton/php-logs/CENTRAL_SERVER') &&
+       is_writable($centralFile)) {
+      error_log($message, 3, $centralFile);
+    } else {
+      $sent = $this->sendCentralLog(
+                                    'warning',
+                                    $errstr,
+                                    $errfile,
+                                    $errline
+                                   );
+
+      if(!$sent) {
+        error_log(
+                  "CENTRAL WARNING DELIVERY FAILED: " .
+                  "$errstr in $errfile on line $errline"
+                 );
+      }
+    }
+
+    return true;
+  }
+
+  // Private sendCentralLog
+  
+  private function sendCentralLog(
+                                  string $type,
+                                  string $message,
+                                  string $file,
+                                  int $line
+                                 ): bool {
+    if (!function_exists('curl_init')) {
+      return false;
+    }
+
+    $tokenFile = PHP_OS_FAMILY === 'Windows'
+                 ? 'C:/Apache24/conf/php-log-token'
+                 : '/etc/site-class/log-token';
+
+    if (!is_readable($tokenFile)) {
+      return false;
+    }
+
+    $token = trim((string) file_get_contents($tokenFile));
+
+    if ($token === '') {
+      return false;
+    }
+
+    if (PHP_SAPI === 'cli' && $type === 'warning') {
+      return true;
+    }
+
+    $payload = json_encode([
+                            'type'     => $type,
+                            'computer' => gethostname() ?: 'unknown',
+                            'ip'       => $_SERVER['REMOTE_ADDR'] ?? 'CLI',
+                            'site'     => $_SERVER['HTTP_HOST'] ?? 'CLI',
+                            'page' => $_SERVER['REQUEST_URI'] ?? 'CLI',
+                            'message'  => $message,
+                            'file'     => $file,
+                            'line'     => $line
+                                        ], JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
+
+    if ($payload === false) {
+      return false;
+    }
+
+    $curl = curl_init(
+                      'https://bartonphillips.com/receive-log.php'
+                     );
+
+    if ($curl === false) {
+      return false;
+    }
+
+    curl_setopt_array($curl, [
+                              CURLOPT_POST           => true,
+                              CURLOPT_POSTFIELDS     => $payload,
+                              CURLOPT_HTTPHEADER     => [
+      'Content-Type: application/json',
+      'X-Log-Token: ' . $token
+      ],
+                              CURLOPT_RETURNTRANSFER => true,
+                              CURLOPT_CONNECTTIMEOUT => 1,
+                              CURLOPT_TIMEOUT        => 2
+      ]);
+
+    $result = curl_exec($curl);
+    $status = curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
+
+    return $result !== false && $status === 204;
+  }
+
+  /**
+   *
+   */
+  private function isSiteClassFile(string $errfile): bool {
+    $siteClassPaths = [
+                       '/vendor/bartonlp/site-class/',
+                       '/home/barton/site-class/',
+                       '/home/barton/src/',
+                       'C:/Apache24/src/'
+                      ];
+
+    foreach($siteClassPaths as $path) {
+      if(str_contains($errfile, $path)) {
+        return true;
+      }
     }
 
     return false;

@@ -7,7 +7,7 @@ use bartonlp\SiteClass\traits\WarnToExceptionHandler;
 use \PDO;
 use \PDOStatement;
 
-define("PDO_CLASS_VERSION", "7.2.2"); // BLP 2026-09-14 - 
+define("PDO_CLASS_VERSION", "7.2.6");
 
 require_once(__DIR__ . "/../defines.php"); // This has the constants for TRACKER, BOTS, BOTS2, and BEACON
 
@@ -29,6 +29,18 @@ require_once(__DIR__ . "/../defines.php"); // This has the constants for TRACKER
  * @see https://github.com/bartonlp/site-class My GitHub repository
  */
 class dbPdo extends PDO {
+  public
+      $b_inlineScript, $emailAddress,
+      $noEmailAddress, $noCopyright, $noAddress,
+      $msg, $msg1, $msg2, $ctrmsg, 
+      $nofooter, $nointeraction, $noCssLastId, $trackerImgPhone,
+      $trackerImgPhone2, $nojquery, $htmlextra, $preheadcomment,
+      $link, $cssLink, $h_extra, $h_script, $h_inlineScript, $css,
+      $defaultCss, $meta, $viewport, $charset, $keywords,
+      $base, $desc, $canonical, $trackerImg2, $address, $botAsBits,
+      $b_script, $mainTitle, $title, $LAST_ID, $doSiteClass, $isBot, $geoLocation,
+      $headFile, $bannerFile, $footerFile;
+  
   /**
    * The PDOstatement from the last sql query
    *
@@ -114,6 +126,26 @@ class dbPdo extends PDO {
                                  "https://bartonlp.com/otherpages/cspreport.php"
                                 ];
 
+  /**
+   * Whether to display the hit counter widget.
+   *
+   * If true, the hit count will be shown in the counter widget.
+   * @var bool 
+   */
+  public bool $count = false;
+
+  /**
+   * The document type declaration (e.g., `<!DOCTYPE html>`).
+   *
+   * Starts with a default value unless overridden.
+   *
+   * @var string
+   */
+  public string $doctype = "<!DOCTYPE html>";
+  
+  // other values
+  public bool $isMeFalse = false;
+  
   use UserAgentTools; // This is a trait for isMe(), isMyIp(), isBot(), setSiteCookie() and getIp().
                       // Putting it here means these are available to the entire hierarchy.
   use WarnToExceptionHandler; 
@@ -130,6 +162,8 @@ class dbPdo extends PDO {
    * @see https://bartonlp.org/docs/mysitemap.json
    */
   public function __construct(object $s) {
+    header('Cache-Control: no-cache, must-revalidate'); // Force a new cache
+    
     date_default_timezone_set('America/New_York');
 
     header("Accept-CH: Sec-Ch-Ua-Platform,Sec-Ch-Ua-Platform-Version,Sec-CH-UA-Full-Version-List,Sec-CH-UA-Arch,Sec-CH-UA-Model"); 
@@ -168,8 +202,16 @@ class dbPdo extends PDO {
 
       $s->ip = $s->ip ?? $_SERVER['REMOTE_ADDR'];
       $s->xip = $s->xip ?? $_SERVER['SERVER_ADDR']; // Server addr
-      $s->realip = $s->realip ?? trim(explode(',', $_SERVER['HTTP_X_FORWARDED_FOR'])[0]);
-      $s->agent = $s->agent ?? $_SERVER['HTTP_USER_AGENT'];
+      //$s->realip = $s->realip ?? trim(explode(',', $_SERVER['HTTP_X_FORWARDED_FOR'])[0]);
+      $s->realip ??= trim(
+                          explode(
+                                  ',',
+                                  $_SERVER['HTTP_X_FORWARDED_FOR']
+                                  ?? $_SERVER['REMOTE_ADDR']
+                                  ?? 'unknown'
+                                 )[0]
+                         );
+      $s->agent = $s->agent ?? $_SERVER['HTTP_USER_AGENT'] ?? 'unknown';
       $s->agent = preg_replace("~'~", "", $s->agent); // BLP 2024-10-29 - remove appostrophies.
       $s->requestUri = $s->requestUri ?? $_SERVER['REQUEST_URI'];
     }
@@ -187,7 +229,7 @@ class dbPdo extends PDO {
     // ************************
     
     if(is_null($this->dbinfo)) {
-      error_log(__CLASS__ . " " / __LINE__ .
+      error_log(__CLASS__ . " " . __LINE__ .
                 ": dbinfo has no database");
       return; // All done if no database
     }
@@ -211,8 +253,8 @@ class dbPdo extends PDO {
     // If it is not present then get the database password from a safe place.
     
     // BLP 2026-08-18 - Add windows C:/Apache24/database-password.
-    
-    if(!$password) {
+
+    if(!($password ?? null)) {
       $file = is_file("/home/barton/database-password")
               ? "/home/barton/database-password"
               : (is_file("C:/Apache24/database-password")
@@ -228,7 +270,7 @@ class dbPdo extends PDO {
     // I support 'sqlite' and 'mysql'
     // 'sqlite' support is limited!
     
-    if($engine == "sqlite") {
+    if($engine === "sqlite") {
       parent::__construct("$engine:$database");
       // The localtime must be done by sqlite (datetime('now', 'localtime'));
     } else {
@@ -242,7 +284,7 @@ class dbPdo extends PDO {
     $this->database = $database;
 
     if($this->Debug === true && $this->ip != MY_IP)
-      logInfo("dbPdo constructor: ip=$this->ip, site=$this->siteName, page=$this->self, line=". __LINE__);
+      logInfo("dbPdo constructor: ip=$this->ip, site=$this->siteName, page=$this->self", __LINE__);
   } // End of constructor.
 
   // BLP 2026-08-29 - CSP added private
@@ -423,7 +465,7 @@ class dbPdo extends PDO {
    * @throws Exception  - On SQL preparation or execution failure.
    * @site-effect       - For SELECT/SHOW/EXPLAIN sets $this->result.
    */
-  public function sql(string $query, array $params = []): PDOStatement|int|bool {
+  public function sql(string $query, array $params = []): int|bool {
     self::$lastQuery = trim(preg_replace('/\s+/', ' ', $query));
     self::$lastParam = implode(",", $params ?? null);
     
@@ -445,7 +487,8 @@ class dbPdo extends PDO {
     try {
       // This array is basically $dml, $ddl and $dcl minus 'select'.
       // BLP 2026-05-13 - changed $stmt to $result.
-      if(in_array($m, ['insert', 'update', 'delete', 'create', 'drop', 'alter', 'truncate', 'set', 'grant', 'revoke', 'use']))
+      if(in_array($m, ['insert', 'update', 'delete', 'create', 'drop',
+                       'alter', 'truncate', 'set', 'grant', 'revoke', 'use']))
       {
         if($params) {
           $stmt = $this->prepare($query);
@@ -469,9 +512,9 @@ class dbPdo extends PDO {
 
         // Row counting logic
         
-        if($this->dbinfo->engine == 'mysql') {
+        if($this->dbinfo->engine === 'mysql') {
           $numrows = $stmt->rowCount();
-        } elseif($m == 'select') {
+        } elseif($m === 'select') {
           // If engine is not 'mysql' then it is 'sqlite' as those are the only two databases I
           // support. So use count(*) to get the number of lines.
           // BLP 2026-05-13 - added $params and $stmt.
@@ -498,8 +541,8 @@ class dbPdo extends PDO {
     } catch (\Throwable $e) {
       // Optional targeted debug logic
       if(str_contains($query, "by+lasttime")) {
-        logInfo("dbPdo, by+lasttime: ip=$this->ip, site=$this->siteName, page=$this->self, agent=$this->agent, line=".
-                __LINE__);
+        logInfo("dbPdo, by+lasttime: ip=$this->ip, site=$this->siteName, ".
+                "page=$this->self, agent=$this->agent", __LINE__);
         return true; // Did not process this query!
       }
       throw $e;
@@ -765,6 +808,35 @@ class dbPdo extends PDO {
     }
 
     return $result;
+  }
+
+  /**
+   * Check Page Version
+   */
+  public function checkPageVersion(): void {
+    if(PHP_SAPI === 'cli' ||
+       ($_SERVER['REQUEST_METHOD'] ?? '') !== 'GET') {
+      return;
+    }
+
+    header('Cache-Control: no-cache, must-revalidate');
+
+    $version = (string) filemtime($_SERVER['SCRIPT_FILENAME']);
+
+    $_GET ??= null;
+    
+    if(($_GET['v'] ?? '') !== $version) {
+      $path = explode('?', $_SERVER['REQUEST_URI'], 2)[0];
+
+      $params = $_GET;
+      $params['v'] = $version;
+
+      $url = $path . '?' . http_build_query($params);
+
+      header('Cache-Control: no-store');
+      header('Location: ' . $url, true, 302);
+      exit;
+    }
   }
 }
 // End of class
