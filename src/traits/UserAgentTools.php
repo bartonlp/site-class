@@ -86,6 +86,8 @@ trait UserAgentTools {
    * This method is NOT called from Database::tracker()!
    */
   public function isBot(?string $agent = null): bool {
+    $DEBUG_ISBOT = false;
+    
     // If forceBot is true anything is a robot.
     
     if (($this->forceBot ?? null) === true) {
@@ -173,12 +175,13 @@ trait UserAgentTools {
       // TRACKER_BOT. I am going to leave any of the three from above.
       
       if($this->botAsBits & BOTS_HAS_DIFFTIME) { // true if difftime was present
-        logInfo("UserAgentTools WARNING: isBot -- remove bot bit from trackerBotInfo, ".
-                "ip=$ip, agent=$agent, page=$page", __LINE__);
-
-        $this->trackerBotInfo &= ~TRACKER_BOT; // BLP 2025-04-14 -
-                                               //If we have difftime remove the bots bit from trackerBotInfo.
-        $this->botAsBits &= ~BOTS_SITECLASS; // BLP 2025-04-14 - remove bot from botAsBits.
+        if($DEBUG_ISBOT) {
+          logInfo("UserAgentTools WARNING: isBot -- remove bot bit from trackerBotInfo, ".
+                  "ip=$ip, agent=$agent, page=$page", __LINE__);
+        }
+        
+        $this->trackerBotInfo &= ~TRACKER_BOT; // If we have difftime remove the bots bit from trackerBotInfo.
+        $this->botAsBits &= ~BOTS_SITECLASS;   // Remove bot from botAsBits.
       } 
 
       $hexTrackerBotInfo = dechex($this->trackerBotInfo);

@@ -45,12 +45,13 @@ if(($__VERSION_ONLY ?? false) === true) {
   return TRACKER_VERSION;
 }
 
-function sqlBadInsert($S) {
+function sqlBadInsert($S, $id) {
   // No valid tracker id.
-  $S->sql("insert into $S->masterdb.bad (ip, site, page, agent, count, created, lasttime) 
-              values(:ip, :site, :page, :agent, :count, now(), now())
+  $S->sql("insert into $S->masterdb.bad (id, ip, site, page, agent, count, created, lasttime) 
+              values(:id, :ip, :site, :page, :agent, :count, now(), now())
               on duplicate key update count=count+1, lasttime=now()",
           [
+           ':id' => $id ?? 'NONE',
            ':ip' => $_SERVER['REMOTE_ADDR'] ?? 'NONE',
            ':site' => $S->siteName ?? 'NONE',
            ':page' => $_SERVER['PHP_SELF'] ?? 'NONE',
@@ -84,7 +85,7 @@ if(($_GET['page'] ?? null) === "csstest") {
   $S->checkPageVersion();
 
   $msg = strtoupper($_GET['page']);
-  $id = $_GET['id'] ?? null;
+  $id = $_GET['id'] ?? 'NONE';
   
   if(!is_numeric($id)) {
     // I don't think I can ever have a duplicate key but just in case 'ignore' added to 'insert'.
@@ -93,7 +94,7 @@ if(($_GET['page'] ?? null) === "csstest") {
     $errno = -980;
     $errmsg = 'NO_ID';
 
-    sqlBadInsert($S);
+    sqlBadInsert($S, $id);
     sqlBadplayerInsert($S, $msg, $errno, $errmsg);
 
     // This never goes to goaway()!
@@ -115,7 +116,7 @@ if(($_GET['page'] ?? null) === "csstest") {
     $errno = $e->getCode();
     $errmsg = $e->getMessage();
 
-    sqlBadInsert($S);
+    sqlBadInsert($S, $id);
     sqlBadplayerInsert($S, $msg, $errno, $errmsg);
 
     // Never goes to goaway()!
@@ -151,25 +152,28 @@ if($type = ($_GET['page'] ?? null)) {
   $S = new dbPdo($_site);
   $S->checkPageVersion();
 
-  $id = ($_GET['id'] ?? null);
-  $image = ($_GET['image'] ?? null);
+  $id = ($_GET['id'] ?? 'NONE');
+  $image = ($_GET['image'] ?? 'NONE');
   $msg = strtoupper($type);
   $mysitemap = ($_GET['mysitemap'] ?? null);
 
-  if($id === null && ($tmp = ($_GET['amp;id'] ?? null)) !== null) {
-    logInfo("tracker warming \$id=\$tmp: id=$tmp" .
-              ", ip_real=" . ($_SERVERR['REMOTE_ADDR'] ?? 'NONE') .
-              ", ref=" . ($_SERVER['HTTP_REFERER'] ?? 'NONE') .
-              ", method=" . ($_SERVER['REQUEST_METHOD'] ?? 'NONE'),
-            __LINE__);
+  $errno = 0;
+  $errmsg = '*undefined*';
+  
+  if($id === 'NONE' && ($tmp = ($_GET['amp;id'] ?? null)) !== null) {
+    $error = "warming \$id=\$tmp: id=$tmp" .
+             ", ref=" . ($_SERVER['HTTP_REFERER'] ?? 'NONE') .
+             ", method=" . ($_SERVER['REQUEST_METHOD'] ?? 'NONE');
 
-    $id = $tmp;
+    $id = $tmp ?? "NONE";
   }  
 
   // If $mysitemap is empty we can't proceed.
 
   if(empty($mysitemap)) {
     // Do I have an $id?
+
+    $error = $error ? ", $error" : null; // Fix it up.
     
     if(is_numeric($id)) {
       // Yes $id is a number
@@ -198,35 +202,29 @@ if($type = ($_GET['page'] ?? null)) {
 
         $S->updateBots3($ip, $agent, $page, $site, BOTS_NO_MYSITEMAP);
       } else {
+        // Has $error ", $error" or null.
         goaway($S,
-               "tracker.php $msg: no matching id=$id",
+               "tracker.php $msg: no matching id=$id{$error}",
                __LINE__,
                false
               );
+
+        // GOAWAYNOW (exit)
       }
     }
 
-    sqlBadInsert($S);
+    sqlBadInsert($S, $id);
     sqlBadplayerInsert($S, $msg, $errno, $errmsg);
-    
-    // Temporary
-    logInfo(
-            "TRACKER DEBUG: " .
-            "method=" . ($_SERVER['REQUEST_METHOD'] ?? 'NONE') .
-            ", script=" . ($_SERVER['SCRIPT_FILENAME'] ?? 'NONE') .
-            ", uri=" . ($_SERVER['REQUEST_URI'] ?? 'NONE') .
-            ", ip=" . ($_SERVER['REMOTE_ADDR'] ?? 'NONE') .
-            ", referer=" . ($_SERVER['HTTP_REFERER'] ?? 'NONE') .
-            ", mysitemap=" . (isset($_GET['mysitemap']) ? 'PRESENT' : 'MISSING'),
-            __LINE__
-           );
-    
-    goaway($S,
-           "tracker.php $msg: no mysitemap.json, method=" .
-           ($_SERVER['REQUEST_METHOD'] ?? 'NONE') .
+
+    // Has $error ", $error" or null.
+    goaway($S, "tracker.php $msg: " .
+           "no mysitemap.json, method=" . ($_SERVER['REQUEST_METHOD'] ?? 'NONE') .
            ", script=" . ($_SERVER['SCRIPT_FILENAME'] ?? 'NONE') .
            ", uri=" . ($_SERVER['REQUEST_URI'] ?? 'NONE') .
            ", ip_real=" . ($_SERVER['REMOTE_ADDR'] ?? 'NONE'),
+           ", referer=" . ($_SERVER['HTTP_REFERER'] ?? 'NONE') .
+           ", mysitemap=" . (isset($_GET['mysitemap']) ? 'PRESENT' : 'MISSING') .
+           "$error",
            __LINE__, false
           );
 
@@ -239,8 +237,7 @@ if($type = ($_GET['page'] ?? null)) {
     isMysitemapValid($mysitemap);
   } catch(\InvalidArgumentException $e) {
     goaway($S,
-           "tracker.php: Invalid mysitemap=$mysitemap, ip_real=" .
-           ($_SERVER['REMOTE_ADDR'] ?? 'NONE') .
+           "tracker.php: Invalid mysitemap=$mysitemap" .
            ", reason=" . $e->getMessage(),
            __LINE__, false);
   }
@@ -285,8 +282,7 @@ if($type = ($_GET['page'] ?? null)) {
 
     // No id, and ip, site, page, and agent are not yet valid. Use $S->...
 
-    sqlBadInsert($S);
-
+    sqlBadInsert($S, $id);
     sqlBadplayerInsert($S, $msg, $errno, $errmsg);
 
     goaway($S,
@@ -690,13 +686,13 @@ function goaway(dbPdo $S, string $msg, ?int $myline=null, bool $type=false): voi
   // Here not true can be false or undefined.
   
   if($type !== true) {
-    $errno = "-105";
-    $errmsg = $msg; // Pass the message along.
+    // If it is false!
     
+    $errno = -105;
+    
+    logInfo("tracker.php GOAWAYNOW: error=$errno, $msg, line=$myline");
+
     // This is the GOAWAYNOW logic.
-
-    logInfo("tracker.php GOAWAYNOW: errno=$errno, errmsg=$errmsg, line=$myline");
-
     // **********************************************************************************
     // logInfo goes directly to echo <<<. It will say "<h1>NOT AUTHORIZED</h1>" and exit.
     // **********************************************************************************
@@ -708,22 +704,7 @@ function goaway(dbPdo $S, string $msg, ?int $myline=null, bool $type=false): voi
     if(!is_numeric($id)) {
       $errno = "-103";  
       $errmsg = "GOAWAY: NO ID, $msg";
-
-      // No id
-
-      $S->sql("insert into $S->masterdb.badplayer ".
-              "(ip, site, page, type, errno, errmsg, agent, created, lasttime) ".
-              "values(:ip, :site, :page, :type, :errno, :errmsg, :agent, now(), now())",
-              [
-               ':ip'      => $S->ip,
-               ':site'    => $S->siteName,
-               ':page'    => $S->self,
-               ':type'    => 'GOAWAY NO ID',
-               ':errno'   => $errno,
-               ':errmsg'  => $errmsg,
-               ':agent'   => $S->agent,
-              ]
-             );
+      
       logInfo("tracker badplayer: no id, ip=$S->ip, site=$S->siteName, ".
               "page=$S->self, $errno, $errmsg, $S->agent, line=$myline");
     } else {
@@ -753,21 +734,6 @@ function goaway(dbPdo $S, string $msg, ?int $myline=null, bool $type=false): voi
              );
       
       logInfo("tracker.php GOAWAY: id=$id, ip=$S->ip, site=$S->siteName, $errmsg, line=$myline");
-      
-      $S->sql("insert into $S->masterdb.badplayer ".
-              "(ip, id, site, page, type, errno, errmsg, agent, created, lasttime) ".
-              "values(:ip, :id, :site, :page, :type, :errno, :errmsg, :agent, now(), now())",
-              [
-               ':ip'     => $S->ip,
-               ':id'     => $id,
-               ':site'   => $S->siteName,
-               ':page'   => $S->self,
-               ':type'   => 'GOAWAY',
-               ':errno'  => $errno,
-               ':errmsg' => $errmsg,
-               ':agent'  => $S->agent,
-              ]
-             );
 
       $S->sql("select finger from tracker where id=:id", [':id' => $id]);
       $finger = $S->fetchrow('num')[0] ?? "NONE";
@@ -781,8 +747,6 @@ function goaway(dbPdo $S, string $msg, ?int $myline=null, bool $type=false): voi
     $req = rtrim($req, ', ');
     
     $id = $id ?? "NO_ID";
-
-    //logInfo("tracker.php GOAWAY: $errmsg, finger=$finger, req=$req, line=$myline");
 
     // Now try to update the tracker record (if it exists) with TRACKER_GOAWAY.
 

@@ -733,6 +733,7 @@ function escapeaposDeep(string $value): string {
  *
  * @param string $info The information to log.
  */
+/*
 function logInfo(string $info, int $line=null):void {
   if(!str_contains($info, ':')) {
     $info = "(MESSAGE) $info";
@@ -741,6 +742,157 @@ function logInfo(string $info, int $line=null):void {
     $info .= ", line=$line";
   }
   error_log("$info");
+}
+
+function logInfo(string $info, int $line=null):void {
+  if(!str_contains($info, ':')) {
+    $info = "(MESSAGE) $info";
+  }
+
+  if($line) {
+    $info .= ", line=$line";
+  }
+
+  $sent = sendCentralLog('info', $info, __FILE__, $line ?? 0);
+
+  if(!$sent) {
+    error_log("CENTRAL INFO DELIVERY FAILED: $info");
+  }
+}
+*/
+
+function logInfo(string $info, int $line=null):void {
+  if(!str_contains($info, ':')) {
+    $info = "(MESSAGE) $info";
+  }
+
+  if($line) {
+    $info .= ", line=$line";
+  }
+
+  $file = '/home/barton/php-logs/PHP_INFO.log';
+
+  if(is_file('/home/barton/php-logs/CENTRAL_SERVER')) {
+    $entry = sprintf(
+                     "[%s] [INFO] [%s] [%s] ip=%s, page=%s, %s\n",
+                     date('d-M-Y H:i:s e'),
+                     gethostname() ?: 'unknown',
+                     $_SERVER['HTTP_HOST'] ?? 'CLI',
+                     $_SERVER['REMOTE_ADDR'] ?? 'CLI',
+                     $_SERVER['REQUEST_URI'] ?? 'CLI',
+                     str_replace(["\r", "\n"], ' ', $info)
+                    );
+
+    if(file_put_contents($file, $entry, FILE_APPEND | LOCK_EX) === false) {
+      error_log("INFO LOG WRITE FAILED: $info");
+    }
+
+    return;
+  }
+
+  // Remote computers will send INFO messages to DigitalOcean.
+  // We will connect this to the existing authenticated sender.
+}
+
+/**
+ * Site Log
+ */
+function siteLog(string $type, string $message):void {
+  $computer = gethostname() ?: 'unknown';
+  $site = $_SERVER['HTTP_HOST'] ?? 'CLI';
+  $ip = $_SERVER['REMOTE_ADDR'] ?? 'unknown';
+  $page = $_SERVER['REQUEST_URI'] ?? 'CLI';
+
+  $logFile = match($type) {
+    'info' => '/home/barton/php-logs/PHP_INFO.log',
+    default => null
+  };
+
+  if($logFile === null) {
+    return;
+  }
+
+  $message = str_replace(["\r", "\n"], ' ', $message);
+
+  $entry = sprintf(
+                   "[%s] [%s] [%s] [%s] ip=%s, page=%s, %s\n",
+                   date('d-M-Y H:i:s e'),
+                   strtoupper($type),
+                   $computer,
+                   $site,
+                   $ip,
+                   $page,
+                   $message
+                  );
+
+  file_put_contents($logFile, $entry, FILE_APPEND | LOCK_EX);
+}
+
+/**
+ * Send Central Log
+ */
+function sendCentralLog(
+                        string $type,
+                        string $message,
+                        string $file,
+                        int $line
+                       ):bool {
+  if(!function_exists('curl_init')) {
+    return false;
+  }
+
+  $tokenFile = PHP_OS_FAMILY === 'Windows'
+               ? 'C:/Apache24/conf/php-log-token'
+               : '/etc/site-class/log-token';
+
+  if(!is_readable($tokenFile)) {
+    return false;
+  }
+
+  $token = trim((string)file_get_contents($tokenFile));
+
+  if($token === '') {
+    return false;
+  }
+
+  $payload = json_encode([
+                          'type' => $type,
+                          'computer' => gethostname() ?: 'unknown',
+                          'ip' => $_SERVER['REMOTE_ADDR'] ?? 'CLI',
+                          'site' => $_SERVER['HTTP_HOST'] ?? 'CLI',
+                          'page' => $_SERVER['REQUEST_URI'] ?? 'CLI',
+                          'message' => $message,
+                          'file' => $file,
+                          'line' => $line
+                         ], JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
+
+  if($payload === false) {
+    return false;
+  }
+
+  $curl = curl_init('https://bartonphillips.com/receive-log.php');
+
+  if($curl === false) {
+    return false;
+  }
+
+  curl_setopt_array($curl, [
+                         CURLOPT_POST => true,
+                         CURLOPT_POSTFIELDS => $payload,
+                         CURLOPT_HTTPHEADER => [
+                                                'Content-Type: application/json',
+                                                'X-Log-Token: ' . $token
+                                               ],
+                         CURLOPT_RETURNTRANSFER => true,
+                         CURLOPT_CONNECTTIMEOUT => 1,
+                         CURLOPT_TIMEOUT => 2
+                        ]);
+
+  $result = curl_exec($curl);
+  $status = curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
+  curl_close($curl);
+
+  return $result !== false && $status === 204;
 }
 
 /**
