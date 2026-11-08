@@ -7,7 +7,6 @@ namespace bartonlp\SiteClass\traits;
  * Allows selective conversion of PHP warnings to exceptions,
  * based on registered function names that typically emit E_WARNING.
  */
-
 trait WarnToExceptionHandler {
   protected array $exceptionTriggers = [];
   protected bool $handlerRegistered = false;
@@ -17,7 +16,6 @@ trait WarnToExceptionHandler {
    *
    * @param array $functions List of function name substrings to match against warning messages.
    */
-  
   public function registerWarningHandlers(array $functions): void {
     $this->exceptionTriggers = $functions;
 
@@ -30,7 +28,6 @@ trait WarnToExceptionHandler {
   /**
    * Restore the original PHP error handler.
    */
-
   public function restoreWarningHandler(): void {
     if($this->handlerRegistered) {
       restore_error_handler();
@@ -52,7 +49,7 @@ trait WarnToExceptionHandler {
       return true;
     }
 
-    if($errno !== E_WARNING) {
+    if($errno !== E_WARNING && $errno !== E_USER_WARNING) {
       return false;
     }
 
@@ -60,6 +57,7 @@ trait WarnToExceptionHandler {
 
     // **********************************
     /* I can selectivly allow WARNINGS */
+    /* These are only for 'tricker.php' and 'beacon.php' or all others.
     /*
     if($this->isSiteClassFile($errfile) && basename($errfile) !== 'tracker.php') {
       return true;
@@ -67,6 +65,7 @@ trait WarnToExceptionHandler {
     if($this->isSiteClassFile($errfile) && basename($errfile) !== 'beacon.php') {
       return true;
     }
+    // This is all others
     if($this->isSiteClassFile($errfile)) {
       return true;
     }
@@ -83,6 +82,7 @@ trait WarnToExceptionHandler {
           $agent = $_SERVER['HTTP_USER_AGENT'] ?? 'Unknown';
           error_log(
                     "Auth Required: ip_real=" . ($_SERVER['REMOTE_ADDR'] ?? 'CLI') .
+                    ", xip=" . ($_SERVER['SERVER_ADDR'] ?? 'CLI') .
                     ", source=$errfile:$errline, agent=$agent, warning=$errstr"
                    );
           return true;
@@ -103,14 +103,16 @@ trait WarnToExceptionHandler {
     $computer = \gethostname() ?: 'unknown';
     $site = $_SERVER['HTTP_HOST'] ?? 'CLI';
     $ip = $_SERVER['REMOTE_ADDR'] ?? 'CLI';
+    $xip = $_SERVER['SERVER_ADDR'] ?? 'CLI';
     $page = $_SERVER['REQUEST_URI'] ?? 'CLI';
     
     $message = sprintf(
-                       "[%s] [WARNING] [%s] [%s] ip=%s, page=%s, %s in %s on line %d\n",
+                       "[%s] [WARNING] [%s] [%s] ip=%s, xip=%s, page=%s, %s in %s on line %d\n",
                        date("d-M-Y H:i:s e"),
                        $computer,
                        $site,
                        $ip,
+                       $xip,
                        $page,
                        $errstr,
                        $errfile,
@@ -118,7 +120,8 @@ trait WarnToExceptionHandler {
                       );
 
     if(is_file('/home/barton/php-logs/CENTRAL_SERVER') &&
-       is_writable($centralFile)) {
+       is_writable($centralFile))
+    {
       error_log($message, 3, $centralFile);
     } else {
       $sent = $this->sendCentralLog(
@@ -139,8 +142,10 @@ trait WarnToExceptionHandler {
     return true;
   }
 
-  // Private sendCentralLog
-  
+  /**
+   * Send Central Log
+   * Private sendCentralLog
+   */
   private function sendCentralLog(
                                   string $type,
                                   string $message,
@@ -156,6 +161,7 @@ trait WarnToExceptionHandler {
                  : '/etc/site-class/log-token';
 
     if (!is_readable($tokenFile)) {
+      error_log("Central logging token not readable: $tokenFile");
       return false;
     }
 
@@ -173,8 +179,9 @@ trait WarnToExceptionHandler {
                             'type'     => $type,
                             'computer' => gethostname() ?: 'unknown',
                             'ip'       => $_SERVER['REMOTE_ADDR'] ?? 'CLI',
+                            'xip'      => $_SERVER['SERVER_ADDR'] ?? 'CLI',
                             'site'     => $_SERVER['HTTP_HOST'] ?? 'CLI',
-                            'page' => $_SERVER['REQUEST_URI'] ?? 'CLI',
+                            'page'     => $_SERVER['REQUEST_URI'] ?? 'CLI',
                             'message'  => $message,
                             'file'     => $file,
                             'line'     => $line
@@ -185,7 +192,7 @@ trait WarnToExceptionHandler {
     }
 
     $curl = curl_init(
-                      'https://bartonphillips.com/receive-log.php'
+                      'https://bartonlp.com/otherpages/receive-log.php'
                      );
 
     if ($curl === false) {
@@ -206,11 +213,24 @@ trait WarnToExceptionHandler {
 
     $result = curl_exec($curl);
     $status = curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
+    $curlError = curl_error($curl);
 
-    return $result !== false && $status === 204;
+    curl_close($curl);
+
+    if($result === false || $status !== 204) {
+      error_log(
+                "sendCentralLog FAILED: " .
+                "status=$status, curlError=$curlError, " .
+                "response=" . substr((string)$result, 0, 200)
+               );
+      return false;
+    }
+
+    return true;
   }
 
   /**
+   * Is Site Class File
    *
    */
   private function isSiteClassFile(string $errfile): bool {

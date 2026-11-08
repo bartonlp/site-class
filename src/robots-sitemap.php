@@ -116,8 +116,6 @@ values('$S->siteName', '$ip', '$file', '$agent', $botBits, $java, now())
 on duplicate key update count=count+1, botAsBits=botAsBits|$botBits,
 isjavascript=isjavascript|$java"); 
 
-$S->updateBots3($ip, $agent, $file, $S->siteName, $botBits);
-
 $hexBotBits = dechex($botBits);
 
 if($DEBUG_rob_site === true) {

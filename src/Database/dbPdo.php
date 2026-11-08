@@ -7,9 +7,9 @@ use bartonlp\SiteClass\traits\WarnToExceptionHandler;
 use \PDO;
 use \PDOStatement;
 
-define("PDO_CLASS_VERSION", "7.2.6");
+define("PDO_CLASS_VERSION", "7.2.7");
 
-require_once(__DIR__ . "/../defines.php"); // This has the constants for TRACKER, BOTS, BOTS2, and BEACON
+require_once(__DIR__ . "/../defines.php");
 
 /**
  * dbPdo. Bottom of the SiteClass framework
@@ -28,6 +28,7 @@ require_once(__DIR__ . "/../defines.php"); // This has the constants for TRACKER
  * @license MIT
  * @see https://github.com/bartonlp/site-class My GitHub repository
  */
+#[\AllowDynamicProperties]
 class dbPdo extends PDO {
   public
       $b_inlineScript, $emailAddress,
@@ -39,7 +40,8 @@ class dbPdo extends PDO {
       $defaultCss, $meta, $viewport, $charset, $keywords,
       $base, $desc, $canonical, $trackerImg2, $address, $botAsBits,
       $b_script, $mainTitle, $title, $LAST_ID, $doSiteClass, $isBot, $geoLocation,
-      $headFile, $bannerFile, $footerFile;
+      $headFile, $bannerFile, $footerFile,
+      $siteDomain;
   
   /**
    * The PDOstatement from the last sql query
@@ -166,8 +168,9 @@ class dbPdo extends PDO {
     
     date_default_timezone_set('America/New_York');
 
-    header("Accept-CH: Sec-Ch-Ua-Platform,Sec-Ch-Ua-Platform-Version,Sec-CH-UA-Full-Version-List,Sec-CH-UA-Arch,Sec-CH-UA-Model"); 
-
+    header("Accept-CH: Sec-Ch-Ua-Platform, Sec-Ch-Ua-Platform-Version, " .
+           "Sec-CH-UA-Full-Version-List, Sec-CH-UA-Arch, Sec-CH-UA-Model");
+    
     // We will map these WARNINGS to Exceptions. I may add more latter.
     
     $mapWarnToException = [
@@ -195,6 +198,8 @@ class dbPdo extends PDO {
 
     if(PHP_SAPI === 'cli') {
       $s->ip = MY_IP;
+      $s->xip = MY_IP;
+      $s->realip = MY_IP;
       $s->agent = "CLI_NO_AGENT";
       $s->requestUri = "CLI_NO_REQUEST_URI";
     } else {
@@ -202,7 +207,7 @@ class dbPdo extends PDO {
 
       $s->ip = $s->ip ?? $_SERVER['REMOTE_ADDR'];
       $s->xip = $s->xip ?? $_SERVER['SERVER_ADDR']; // Server addr
-      //$s->realip = $s->realip ?? trim(explode(',', $_SERVER['HTTP_X_FORWARDED_FOR'])[0]);
+      
       $s->realip ??= trim(
                           explode(
                                   ',',
@@ -272,22 +277,26 @@ class dbPdo extends PDO {
     
     if($engine === "sqlite") {
       parent::__construct("$engine:$database");
+      $this->setAttribute(\PDO::ATTR_ERRMODE, \PDO::ERRMODE_EXCEPTION);
+
       // The localtime must be done by sqlite (datetime('now', 'localtime'));
     } else {
       parent::__construct("$engine:dbname=$database; host=$host; user=$user; password=$password");
+      $this->setAttribute(\PDO::ATTR_ERRMODE, \PDO::ERRMODE_EXCEPTION);
+
       $this->sql("set time_zone='America/New_York'"); 
     }
-    $this->setAttribute(\PDO::ATTR_ERRMODE, \PDO::ERRMODE_EXCEPTION);
 
     // Save the database name.
     
     $this->database = $database;
 
-    if($this->Debug === true && $this->ip != MY_IP)
-      logInfo("dbPdo constructor: ip=$this->ip, site=$this->siteName, page=$this->self", __LINE__);
+    \bartonlp\SiteClass\Database\SiteExceptionHandler::setSiteObject($this);
+
+    if($this->Debug === true && $this->realip != MY_IP)
+      logInfo("dbPdo constructor: ip=$this->realip, site=$this->siteName, page=$this->self", __LINE__);
   } // End of constructor.
 
-  // BLP 2026-08-29 - CSP added private
   /**
    * private configureCsp 
    */
@@ -538,13 +547,15 @@ class dbPdo extends PDO {
 
         return $numrows;
       }
-    } catch (\Throwable $e) {
+    } catch(\Throwable $e) {
+      $this->checkMysqlTableError($e);
+
       // Optional targeted debug logic
       if(str_contains($query, "by+lasttime")) {
-        logInfo("dbPdo, by+lasttime: ip=$this->ip, site=$this->siteName, ".
+        logInfo("dbPdo, by+lasttime: ip=$this->realip, site=$this->siteName, ".
                 "page=$this->self, agent=$this->agent", __LINE__);
-        return true; // Did not process this query!
       }
+
       throw $e;
     }
   }
@@ -666,6 +677,40 @@ class dbPdo extends PDO {
    */
   public function getResult() {
     return $this->result;
+  }
+
+  /**
+   * Check Mysql Table Error
+   * Protected.
+   *
+   */
+  protected function checkMysqlTableError(\Throwable $e): void {
+    if($this->dbinfo->engine !== 'mysql' || !($e instanceof \PDOException)) {
+      return;
+    }
+
+    $errno = (int)($e->errorInfo[1] ?? 0);
+
+    $tableErrors = [
+                    1034 => 'Incorrect key file',
+                    1146 => 'Table does not exist',
+                    1194 => 'Table is marked as crashed',
+                    144  => 'Table is marked as crashed',
+                    145  => 'Table was not closed properly',
+                    1932 => 'Table does not exist in storage engine'
+                          ];
+
+    if(!isset($tableErrors[$errno])) {
+      return;
+    }
+
+    error_log(
+              "MYSQL TABLE ERROR: " .
+              "errno=$errno, " .
+              "reason={$tableErrors[$errno]}, " .
+              "message={$e->getMessage()}, " .
+              "lastQuery=" . self::$lastQuery
+             );
   }
 
   /**
@@ -823,8 +868,6 @@ class dbPdo extends PDO {
 
     $version = (string) filemtime($_SERVER['SCRIPT_FILENAME']);
 
-    $_GET ??= null;
-    
     if(($_GET['v'] ?? '') !== $version) {
       $path = explode('?', $_SERVER['REQUEST_URI'], 2)[0];
 
@@ -837,6 +880,37 @@ class dbPdo extends PDO {
       header('Location: ' . $url, true, 302);
       exit;
     }
+  }
+
+  /**
+   * Sql Bad Insert
+   *
+   */
+  public function sqlBadInsert(int|string|null $id = null): void {
+    $this->sql("insert into $this->masterdb.bad (id, xip, ip, site, page, agent, count, ".
+               "method, script, uri, ref, mysitemap, " .
+               "created, lasttime) ".
+               "values(:id, :xip, :ip, :site, :page, :agent, :count, ".
+               ":method, :script, :uri, :ref, :mysitemap, ".
+               "now(), now()) ".
+               "on duplicate key update count=count+1, lasttime=now(), ".
+               "id=case WHEN VALUES(id) NOT IN ('', 'NONE') THEN VALUES(id) ".
+               "when id='' then :id else id end",
+               [
+                ':id' => $id ?? 'NONE',
+                ':ip' => $_SERVER['REMOTE_ADDR'] ?? 'NONE',
+                ':xip' => $_SERVER['SERVER_ADDR'] ?? 'NONE',
+                ':site' => $this->siteName ?? 'NONE',
+                ':page' => $_SERVER['PHP_SELF'] ?? 'NONE',
+                ':agent' => $_SERVER['HTTP_USER_AGENT'] ?? 'NONE', 
+                ':count' => 1,
+                ':method' => $_SERVER['REQUEST_METHOD'] ?? 'NONE',
+                ':script' => $_SERVER['SCRIPT_FILENAME'] ?? 'NONE',
+                ':uri' => $_SERVER['REQUEST_URI'] ?? 'NONE',
+                ':ref' => $_SERVER['HTTP_REFERER'] ?? 'NONE',
+                ':mysitemap' => $this->mysitemap ?? 'NONE',
+               ]
+              );
   }
 }
 // End of class

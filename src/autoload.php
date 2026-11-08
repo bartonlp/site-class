@@ -44,7 +44,14 @@ if($mysiteload !== true) {
   // I do composer. This has vendor/bartonlp/site-class
   require_once SITECLASS_DIR."/../../../autoload.php";
 }
-// BLP 2026-06-30 - 
+
+// Load Composer dependencies such as SendGrid.
+$composerAutoload = dirname(__DIR__) . '/vendor/autoload.php';
+
+if(is_file($composerAutoload)) {
+  require_once $composerAutoload;
+}
+
 require_once SITECLASS_DIR ."/Database/helper-functions.php";
 
 // Here are used 'class_alias' to make our site look like no having \bartonlp\SiteClass\...

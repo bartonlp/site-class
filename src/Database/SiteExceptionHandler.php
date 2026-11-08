@@ -13,6 +13,12 @@ class SiteExceptionHandler {
   private static bool $initialized = false;
   private static string $cspNonce = '';
 
+  private static ?dbPdo $siteObject = null;
+
+  public static function setSiteObject(dbPdo $site): void {
+    self::$siteObject = $site;
+  }
+
   public static function setCspNonce(string $nonce): void {
     self::$cspNonce = $nonce;
   }
@@ -27,8 +33,8 @@ class SiteExceptionHandler {
 
     // Set the exception handler and the shutdown handler
     
-    set_exception_handler([self::class, 'my_exceptionhandler']);
-    register_shutdown_function([self::class, 'shutdownHandler']);
+//    set_exception_handler([self::class, 'my_exceptionhandler']);
+//    register_shutdown_function([self::class, 'shutdownHandler']);
 
     // Don't do this ever again.
     
@@ -50,11 +56,7 @@ class SiteExceptionHandler {
                    E_RECOVERABLE_ERROR
                   ];
 
-    if (
-        $error &&
-        in_array($error['type'], $fatalTypes, true)
-       )
-    {
+    if($error && in_array($error['type'], $fatalTypes, true)) {
       // Handle fatal error gracefully
 
       self::logCentralError(
@@ -129,6 +131,24 @@ EOF;
       $last  = dbPdo::$lastQuery ?? null;
       $param = dbPdo::$lastParam ?? null;
     }
+
+    if(self::$siteObject !== null) {
+      $S = self::$siteObject;
+
+      // Save the original SQL information.
+      $savedQuery = dbPdo::$lastQuery;
+      $savedParam = dbPdo::$lastParam;
+
+      try {
+        $S->sqlBadInsert();
+      } catch(\Throwable $dbEx) {
+        error_log("my_exceptionhandler sqlBadInsert failed: " . $dbEx->getMessage());
+      } finally {
+        // Restore the original SQL information.
+        dbPdo::$lastQuery = $savedQuery;
+        dbPdo::$lastParam = $savedParam;
+      }
+    }
     
     // Callback to get the user ID if the callback exists
 
@@ -190,25 +210,34 @@ EOF;
 
       $contents = preg_replace(["~\"~", "~\\n~"], ['','<br>'], "$error<br>lastQuery: $last<br>$userId");
 
-      $email->addContent("text/plain", $contents); // BLP 2025-02-19 - 
+      $email->addContent("text/plain", $contents);
 
       $email->addContent("text/html", $contents);
 
-      $apiKey = require "/home/barton/PASSWORDS/sendgrid-api-key";
-      $sendgrid = new \SendGrid($apiKey);
+      $keyFile = PHP_OS_FAMILY === 'Windows'
+                 ? 'C:/Apache24/conf/sendgrid-api-key'
+                 : '/home/barton/PASSWORDS/sendgrid-api-key';
 
-      try {
-        $response = $sendgrid->send($email);
+      if(is_readable($keyFile)) {
+        $apiKey = require $keyFile;
 
-        // Add $resp and use it below. I had in error_log $response->statusCode()
-        // instead of response and that caused an error.
-      
-        if(($resp = $response->statusCode()) > 299) {
-          logInfo("Exception.class: sendgrid error, $resp, response header: " .
-                  print_r($response->headers()), __LINE__);
+        $sendgrid = new \SendGrid($apiKey);
+
+        try {
+          $response = $sendgrid->send($email);
+
+          // Add $resp and use it below. I had in error_log $response->statusCode()
+          // instead of response and that caused an error.
+
+          if(($resp = $response->statusCode()) > 299) {
+            logInfo("Exception.class: sendgrid error, $resp, response header: " .
+                    print_r($response->headers()), __LINE__);
+          }
+        } catch(\Throwable $mailEx) {
+          logInfo("Exception.class: email send failed: " . $mailEx->getMessage(), __LINE__);
         }
-      } catch(\Throwable $mailEx) {
-        logInfo("Exception.class: email send failed: " . $mailEx->getMessage(), __LINE__);
+      } else {
+        error_log("SendGrid API key not readable: $keyFile");
       }
     }
 
@@ -373,22 +402,39 @@ EOF;
                                          ): void {
     $centralFile = '/home/barton/php-logs/PHP_ERRORS.log';
 
-    /*
-     * DigitalOcean writes directly.
-     */
+    $realip = trim(
+                   explode(
+                           ',',
+                           $_SERVER['HTTP_X_FORWARDED_FOR']
+                           ?? $_SERVER['REMOTE_ADDR']
+                           ?? 'unknown'
+                          )[0]
+                  );
+
+    // DigitalOcean writes directly.
+    
     if (
         is_file('/home/barton/php-logs/CENTRAL_SERVER') &&
         is_writable($centralFile)
        )
     {
-      $computer = \gethostname() ?: 'unknown';
-      $site = $_SERVER['HTTP_HOST'] ?? 'CLI';
+      $computer = PHP_SAPI === 'cli'
+                  ? (gethostname() ?: 'unknown')
+                  : $realip;
+      $site = $_SERVER['HTTP_HOST'] ?? (gethostname() ?: 'CLI');
+      $ip = $_SERVER['REMOTE_ADDR'] ?? 'CLI';
+      $xip = $_SERVER['SERVER_ADDR'] ?? 'CLI';
+      $page = $_SERVER['REQUEST_URI'] ??
+              ($_SERVER['SCRIPT_FILENAME'] ?? 'CLI');
 
       $entry = sprintf(
-                       "[%s] [ERROR] [%s] [%s] %s in %s on line %d\n",
+                       "[%s] [ERROR] [%s] [%s] ip=%s, xip=%s,page=%s, %s in %s on line %d\n",
                        date("d-M-Y H:i:s e"),
                        $computer,
                        $site,
+                       $ip,
+                       $xip,
+                       $page,
                        $message,
                        $file,
                        $line
@@ -443,20 +489,31 @@ EOF;
       return false;
     }
 
+    $realip = trim(
+                   explode(
+                           ',',
+                           $_SERVER['HTTP_X_FORWARDED_FOR']
+                           ?? $_SERVER['REMOTE_ADDR']
+                           ?? 'unknown'
+                          )[0]
+                  );
+
     $payload = json_encode([
                             'type'     => $type,
-                            'computer' => gethostname() ?: 'unknown',
+                            'computer' => $realip,
                             'site'     => $_SERVER['HTTP_HOST'] ?? 'CLI',
+                            'ip'       => $_SERVER['REMOTE_ADDR'] ?? 'unknown',
+                            'xip'      => $_SERVER['SERVER_ADDR'] ?? 'unknown',
+                            'page'     => $_SERVER['REQUEST_URI'] ?? 'unknown',
                             'message'  => $message,
                             'file'     => $file,
                             'line'     => $line
                                         ], JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
-
     if ($payload === false) {
       return false;
     }
 
-    $curl = curl_init('https://bartonphillips.com/receive-log.php');
+    $curl = curl_init('https://bartonlp.com/otherpages/receive-log.php');
 
     if ($curl === false) {
       return false;
@@ -480,7 +537,8 @@ EOF;
                            $curl,
                            CURLINFO_RESPONSE_CODE
                           );
-
+    curl_close($curl);
+    
     return $result !== false && $status === 204;
   }
 }

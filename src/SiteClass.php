@@ -255,7 +255,7 @@ EOF;
 <script nonce="$this->cspNonce">
   let thesite      = "$this->siteName",
       theagent     = "$this->agent", 
-      theip        = "$this->ip",
+      theip        = "$this->realip",
       thepage      = "$page",
       trackerUrl   = "$trackerLocation",
       beaconUrl    = "$beaconLocation",
@@ -690,7 +690,7 @@ EOF;
 
       $site = $this->siteName;
       $agent = $this->agent;
-      $ip = $this->ip;
+      $ip = $this->realip;
 
       $this->addInsert($url, $site, $ip, $agent); // addInsert will return exit.
       

@@ -134,7 +134,6 @@ class Database extends dbPdo {
    * @return void
    * @throws \PDOException If the SQL insert or bot update fails
    * @see getBrowserInfo() For parsing the user-agent string
-   * @see updateBots3() For bot signature updates
    */
   protected function tracker():void {
     $agent = $this->agent;
@@ -172,27 +171,31 @@ class Database extends dbPdo {
 
     $name = "$browser,$engine";
     
-    $this->sql("insert into $this->masterdb.tracker
-(site, page, ip, browser, agent, botAsBits, starttime, isJavaScript) 
-values('$this->siteName', '$page', '$this->ip', '$name',
-'$agent', $this->botAsBits, now(), $java)");
+    $this->sql("insert into $this->masterdb.tracker ".
+               "(site, page, ip, browser, agent, botAsBits, starttime, isJavaScript) ".
+               "values(:site, :page, :realip, :name, :agent, :botAsBits, now(), :java)",
+               [
+                ':site' => $this->siteName ?? 'NONE',
+                ':page' => $page ?? 'NONE',
+                ':realip' => $this->realip ?? 'NONE',
+                ':name' => $name ?? 'NONE',
+                ':agent' => $agent ?? 'NONE',
+                ':botAsBits' => $this->botAsBits,
+                ':java' => $java,
+               ]
+              );
 
     // Get the id of this insert.
     
     $this->LAST_ID = $this->id = $this->getLastInsertId(); 
 
-    // Now update the bots3 table. 'site' can be either an integer or a string. This should also be
-    // a NEW RECORD even though this method does an insert/update.
-
-    $this->updateBots3($this->ip, $agent, $page, $this->siteName, $this->botAsBits);
-    
     if(DEBUG_TRACKER_BOTINFO === true && !$this->isMe()) {
       $hexjava = dechex($java);
       $hexBotAsBits = dechex($this->botAsBits);
 
       $trueFalse = $this->isBot === true ? "true" : 'false';
       
-      logInfo("Database browserInfo: id=$this->id, ip=$this->ip, site=$this->siteName, page=$this->self, ".
+      logInfo("Database browserInfo: id=$this->id, ip=$this->realip, site=$this->siteName, page=$this->self, ".
               "botAsBits=$hexBotAsBits, java=$hexjava, browser=$browser, engine=$engine, isBot=$trueFalse, ".
               "agent=$this->agent", __LINE__);
     }
@@ -263,7 +266,7 @@ on duplicate key update count=count+1, realcnt=realcnt+$realcnt");
     // Key is 'site', 'ip', 'agent'.
     
     $site = $this->siteName;
-    $ip = $this->ip;
+    $ip = $this->realip;
     $agent = $this->agent;
     $masterdb = "{$this->masterdb}.";
     
@@ -313,7 +316,7 @@ on duplicate key update count=count+1, lasttime=now()");
    * Updates the visit count for your personal IP in the `myip` table.
    *
    * This method:
-   * - Increments the visit count for `$this->ip` only if the visitor is "me" and not the DO server.
+   * - Increments the visit count for `$this->realip` only if the visitor is "me" and not the DO server.
    * - Helps track personal use separate from general site traffic.
    *
    * Side effects:
@@ -324,7 +327,7 @@ on duplicate key update count=count+1, lasttime=now()");
    * @throws \Exception If the SQL update fails
    */
   protected function updatemyip():void {
-    if($this->ip == DO_SERVER || $this->isMe() === false) {
+    if($this->realip == DO_SERVER || $this->isMe() === false) {
       // If it is my DigitalOcean server or it is not ME. If it is my server we don't look at the OR.
       return; // This is not me.
     }
@@ -332,10 +335,12 @@ on duplicate key update count=count+1, lasttime=now()");
     // NOTE there are only two places where the ip address is added:
     // bartonphillips.com/register.php and bonnieburch.com/addcookie.com.
     
-    $sql = "update $this->masterdb.myip set count=count+1, lasttime=now() where myIp='$this->ip'";
+    $sql = "update $this->masterdb.myip set count=count+1, lasttime=now() where myIp='$this->realip'";
 
     if(!$this->sql($sql)) {
-      throw new \InvalidArgumentException(__CLASS__. " ". __LINE__. ": site=$this->siteName, update of myip failed, ip: $this->ip"); // this should not happen
+      // this should not happen
+      throw new \InvalidArgumentException(__CLASS__. " ". __LINE__.
+                                          ": site=$this->siteName, update of myip failed, ip: $this->realip"); 
     }
   }
 

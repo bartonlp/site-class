@@ -47,10 +47,38 @@ function makeTime() {
       String(x.getSeconds()).padStart(2, '0')+":"+ String(x.getMilliseconds()).padStart(3, '0');
 }
 
-// **************************************************
-// This can be used to do fetch() form or json calls.
-// await postFormData({page: 'ajaxmsg', msg: 'Hello',site:
-// 'bartonphillips.com'});
+// *******************************
+// DEBUGGING -- Only for DEBUGGING
+// Post a AjaxMsg. For debugging
+// While this really does not need to return the 'result' data it is an
+// exercise in an async function with await.
+
+async function postAjaxMsg(msg, mysitemap, arg1='', arg2='') {
+  //console.log(`postAjaxMsg: id=${lastId}`);
+  
+  try {
+    const result = await postFormData({
+      page: 'ajaxmsg',
+      id: lastId,
+      ip: theip,
+      agent: theagent,
+      site: thesite,
+      msg: msg,
+      mysitemap: mysitemap,
+      arg1: arg1,
+      arg2: arg2
+    });
+                                 
+    return result;
+  } catch (err) {
+    console.log('Fetch error:', err);
+  }
+}
+
+// ****************************************************
+// This can be used to do fetch() <form> or json calls.
+// await postFormData({page: 'ajaxmsg', msg: 'Hello',
+//   site: 'bartonphillips.com'});
 // or
 // await postFormData('json', {...});
 
@@ -77,36 +105,10 @@ async function postFormData(data, type='form') {
   const ret = response.text(); 
   return ret;
 }
+// DEBUGGING -- Only for DEBUGGING
+// *******************************
 
-// **************************************************
-// Post a AjaxMsg. For debugging
-// While this really does not need to return the 'result' data it is an
-// exercise in an async function with await.
-
-async function postAjaxMsg(msg, mysitemap, arg1='', arg2='') {
-  //console.log(`postAjaxMsg: id=${lastId}`);
-  
-  try {
-    const result = await postFormData({
-      page: 'ajaxmsg',
-      id: lastId,
-      ip: theip,
-      agent: theagent,
-      site: thesite,
-      msg: msg,
-      mysitemap: mysitemap,
-      arg1: arg1,
-      arg2: arg2
-    });
-                                 
-    return result;
-  } catch (err) {
-    console.log('Fetch error:', err);
-  }
-}
-// **************************************************
-
-// **************************************************
+// ***********************
 // Start of regular logic.
 
 console.log("tracker.js: at " , document.currentScript.src);

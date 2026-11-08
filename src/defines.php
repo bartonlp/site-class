@@ -6,11 +6,11 @@ define("MY_IP", "195.252.232.86"); // My personal static IP address through Metr
 define("SITECLASS_DEFAULT_NAME", "https://bartonphillips.net");
 define("SITECLASS_OTHERPAGES", "https://bartonlp.com/otherpages");
 
-define("DEFINES_VERSION", "2.1.0defines-pdo"); // BLP 2026-09-16 - remove UPLOAD and newbernzig.com and newbern-nc.info
+define("DEFINES_VERSION", "2.1.2defines-pdo"); 
 
 // Only if doSiteClass is true we do FULL database
 
-// These are the values for the bots3 table and the tracker table field botAsBits.
+// These are the values for the tracker table.
 
 define("BOTS_ROBOTS", 1); 
 define("BOTS_SITEMAP", 2);
@@ -34,21 +34,25 @@ define("BOTS_HAS_INTERACTION", 0x20000); // has interaction from events like scr
 define("BOTS_ISMEFALSE", 0x40000); // used the $this-isMeFalse === true. BLP 2025-04-04 - 
 define("BOTS_FORCE", 0x80000); // used the $this->forceBot === true. BLP 2025-04-04 - 
 define("BOTS_BOT", 0x100000); // If a bot detected in files other than my class files
-                              //(tracker.php, beacon.php, robots-sitemap.php etc)
+//(tracker.php, beacon.php, robots-sitemap.php etc)
 
 // The values for site in bots3 table 'site' field.
 // Used to encode and decode the 'site' field.
 
 define("BOTS_SITEBITMAP", [
-                          'bartonphillips.com' => 1,
-                          'bartonphillips.net' => 2,
-                          'bartonlp.com' => 4,
-                          'bartonlp.org' => 8,
-                          'bonnieburch.com' => 0x10,
-                          'jt-lawnservice.com' => 0x80,
-                          'swam.us' => 0x100,
-                          'NO_SITE' => 0x10000, // This is for entries that have NO_SITE info. 
-                         ]);
+                           'bartonphillips.com' => 1,
+                           'bartonphillips.net' => 2,
+                           'bartonlp.com' => 4,
+                           'bartonlp.org' => 8,
+                           'bonnieburch.com' => 0x10,
+                           'jt-lawnservice.com' => 0x80,
+                           'swam.us' => 0x100,
+                           'bartonphillips.org' => 0x101,
+                           'rpi.bartonphillips.org' => 0x102,
+                           'spin.bartonphillips.org' => 0x104,
+                           'aspine.bartonphillips.org' => 0x108,
+                           'NO_SITE' => 0x10000, // This is for entries that have NO_SITE info. 
+                          ]);
 
 // Tracker defines. 
 

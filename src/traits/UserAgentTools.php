@@ -1,50 +1,9 @@
 <?php
 // site-class/includes/traits/UserAgentTools.php
-// BLP 2025-04-19 - moved setSiteCookie() here from Database. Also getIp()
-// BLP 2025-04-19 - Change botAs to botAsBits
 
 namespace bartonlp\SiteClass\traits;
 
-/*
-CREATE TABLE `tracker` (
-  `id` bigint NOT NULL AUTO_INCREMENT,
-  `botAsBits` int DEFAULT '0',
-  `site` varchar(25) DEFAULT NULL,
-  `page` varchar(255) NOT NULL DEFAULT '',
-  `finger` varchar(50) DEFAULT NULL,
-  `nogeo` tinyint(1) DEFAULT NULL,
-  `browser` varchar(50) DEFAULT NULL,
-  `ip` varchar(40) DEFAULT NULL,
-  `count` int DEFAULT '1',
-  `agent` text,
-  `referer` varchar(255) DEFAULT '',
-  `starttime` datetime DEFAULT NULL,
-  `endtime` datetime DEFAULT NULL,
-  `difftime` varchar(20) DEFAULT NULL,
-  `isJavaScript` int DEFAULT '0',
-  `error` varchar(256) DEFAULT NULL,
-  `lasttime` datetime DEFAULT CURRENT_TIMESTAMP,
-  PRIMARY KEY (`id`),
-  KEY `site` (`site`),
-  KEY `ip` (`ip`),
-  KEY `lasttime` (`lasttime`),
-  KEY `starttime` (`starttime`)
-) ENGINE=MyISAM DEFAULT CHARSET=utf8mb3;
-
-CREATE TABLE `bots3` (
-  `ip` varchar(50) NOT NULL COMMENT 'big enough to handle IP6',
-  `agent` text NOT NULL COMMENT 'big enough to handle anything',
-  `count` int DEFAULT '1' COMMENT 'the number of time this has been updated',
-  `robots` int DEFAULT '0' COMMENT 'bit mapped values',
-  `site` int DEFAULT '0' COMMENT 'bit mapped values',
-  `page` varchar(255) DEFAULT NULL COMMENT 'the page on my site',
-  `created` datetime DEFAULT NULL COMMENT 'when record created',
-  `lasttime` datetime DEFAULT CURRENT_TIMESTAMP COMMENT 'auto, the lasttime this was updated',
-  UNIQUE KEY `ip_agent_page` (`ip`,`agent`(255),`page`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
-*/
-
-define("USER_AGENT_TOOLS_VERSION", "7.0.1");
+define("USER_AGENT_TOOLS_VERSION", "7.1.0"); // BLP 2026-11-03 - Change isMe to realip from ip
 
 trait UserAgentTools {
   /*
@@ -66,13 +25,13 @@ trait UserAgentTools {
   }
 
   /*
-   * isMe. Verify if $this->ip belongs to ME.
+   * isMe. Verify if $this->realip belongs to ME.
    * @param: none.
    * @return: bool.
-   * calls $this->isMyIp($this->ip or blank.
+   * calls $this->isMyIp($this->realip or blank.
    */
   public function isMe(): bool {
-    return $this->isMyIp($this->ip ?? '');
+    return $this->isMyIp($this->realip ?? '');
   }
 
   /*
@@ -104,7 +63,7 @@ trait UserAgentTools {
 
     // Try to get the class properties.
     
-    $ip = $this->ip ?? '';
+    $ip = $this->realip ?? '';
     $agent = $agent ?? $this->agent ?? '';
     $page = basename($this->self ?? ''); // strip of any prefex
 
@@ -206,7 +165,7 @@ trait UserAgentTools {
   }
 
   /**
-   * setSiteCookie()
+   * Set Site Cookie
    *
    * @param: string $cookie
    * @param: string $value
@@ -243,42 +202,6 @@ trait UserAgentTools {
    * @return int ip address
    */
   public function getIp():string {
-    return $this->ip;
-  }
-
-  /**
-   * Insert/Update the MySql bots3 table.
-   *
-   * @param string $ip
-   * @param string $agent
-   * @param string $page
-   * @param string|int $site Either a string or a bitmapped integer
-   * @param int $botAsBits A bitmapped value
-   * @return null void if it is ME.
-   * @throws Exception If a sql error.
-   */
-  public function updateBots3(string $ip, string $agent, string $page, string|int $site, int $botAsBits) {
-    if($this->isMe()) return null; // BLP 2025-04-12 - Can not be me!
-
-    // $site can be either a string or a bitmapped integer.
-    
-    if(gettype($site) === 'string') {
-      $siteBit = BOTS_SITEBITMAP[$site] | 0; // get bitmap. Supports NO_SITE.
-    } else {
-      $siteBit = $site;
-    }
-
-    try {
-      $this->sql("insert into $this->masterdb.bots3 (ip, agent, page, count, robots, site, created)
-                 values('$ip', '$agent', '$page', 1, $botAsBits, $siteBit, now())
-                 on duplicate key update robots = robots|$botAsBits, site=site|$siteBit, count=count+1");
-    } catch(\Throwable $e) {
-      $err = $e->getCode();
-      $errmsg = $e->getMessage();
-      logInfo("Database updateBots3: ip=$ip, agent=$agent, page=$page, ".
-              "robots=$botAsBits, err=$err, errmsg=$errmsg", __LINE__);
-      // BLP 2026-08-01 - RuntimeException not Throwable.
-      throw new \RuntimeException(__CLASS__ . " " . __LINE__ . ": $errmsg", $err);
-    }
+    return $this->realip;
   }
 }

@@ -58,7 +58,6 @@ on duplicate key update event=concat_ws(',', event, '$event'), count=count+1");
     $_site->nojquery = true;
 
     $db = Database::create($_site);
-    $db->updateBots3($ip, $agent, $page, $site, BOTS_HAS_INTERACTION);
     
     $S->sql("update $S->masterdb.tracker set botAsBits=botAsBits|". BOTS_HAS_INTERACTION . ", count=count+1 where id=$id");
   }

@@ -14,7 +14,7 @@
    -105 = tracker: NO RECORD for id=$id, type=$msg
 */
 
-define("TRACKER_VERSION", "7.1.2");
+define("TRACKER_VERSION", "7.1.3");
 
 $_site = require_once getenv("SITELOADNAME");
 
@@ -34,48 +34,16 @@ $_site = require_once getenv("SITELOADNAME");
 // 'https://..." or relative like "./something". You may need to put symlinks in the home directory.
 // If you are using the standard /var/www/vendor/bartonlp/site-class/includes/siteload.php, there
 // is no need for the 'trackerLocation' and 'trackerLocationJs'.
-// **********************************
-
-// Special case for 'csstest'. It does not have an ip, agent or page so we can't log into bots3
-// table, and it does not have 'mysitemap'!
-
-// If you want the version defined ONLY and no other information.
+// *************************************************************
 
 if(($__VERSION_ONLY ?? false) === true) {
   return TRACKER_VERSION;
 }
 
-function sqlBadInsert($S, $id) {
-  // No valid tracker id.
-  $S->sql("insert into $S->masterdb.bad (id, ip, site, page, agent, count, created, lasttime) 
-              values(:id, :ip, :site, :page, :agent, :count, now(), now())
-              on duplicate key update count=count+1, lasttime=now()",
-          [
-           ':id' => $id ?? 'NONE',
-           ':ip' => $_SERVER['REMOTE_ADDR'] ?? 'NONE',
-           ':site' => $S->siteName ?? 'NONE',
-           ':page' => $_SERVER['PHP_SELF'] ?? 'NONE',
-           ':agent' => $_SERVER['HTTP_USER_AGENT'] ?? 'NONE', 
-           ':count' => 1,
-          ]
-         );
-}
-
-function sqlBadplayerInsert($S, $msg, $errno, $errmsg) {
-  $S->sql("insert into $S->masterdb.badplayer ".
-          "(ip, site, page, type, errno, errmsg, agent, created, lasttime) ".
-          "values (:ip, :site, :page, :type, :errno, :errmsg, :agent, now(), now())",
-          [
-           'ip'     => $_SERVER['REMOTE_ADDR'] ?? '',
-           'site'   => $S->siteName,
-           'page'   => $S->self,
-           'type'   => $msg,
-           'errno'  => $errno,
-           'errmsg' => $errmsg,
-           'agent'  => $S->agent,
-          ]
-         );
-}
+// ***************************
+// Special case for 'csstest'.
+// It does not have an ip, agent or page
+// and it does not have a 'mysitemap'!
 
 $_SERVER['REMOTE_ADDR'] ??= null; // If I can't find the $ip
 $_SERVER['SCRIPT_NAME'] ??= null;
@@ -88,40 +56,27 @@ if(($_GET['page'] ?? null) === "csstest") {
   $id = $_GET['id'] ?? 'NONE';
   
   if(!is_numeric($id)) {
-    // I don't think I can ever have a duplicate key but just in case 'ignore' added to 'insert'.
-    // Because we do not have ip etc. we use the default from tracker.php.
-
     $errno = -980;
     $errmsg = 'NO_ID';
 
-    sqlBadInsert($S, $id);
-    sqlBadplayerInsert($S, $msg, $errno, $errmsg);
-
-    // This never goes to goaway()!
-    logInfo("tracker.php: csstest.css-NO_ID, ip_real={$_SERVER['REMOTE_ADDR']}", __LINE__);
-    
     header("Content-Type: text/css");
     echo "/* csstest.css-NO_ID */";
-    exit();
+
+    goaway($S, "tracker.php csstest.css-NO_ID: ip_real={$_SERVER['REMOTE_ADDR']}, errno=$errno, errmsg=$errmsg",
+           __LINE__, false);
+
+    // GOAWAYNOW
   }
 
-  // The $id that was passed in from .htaccess is valid so we can get the rest of the information.
-  
-  try {
-    $S->sql("select ip, site, page, botAsBits, agent, referer, isJavaScript from $S->masterdb.tracker where id=:id",
-            [':id' => $id]
-           );
+  $n= $S->sql("select ip, site, page, botAsBits, agent, referer, isJavaScript from $S->masterdb.tracker where id=:id",
+              [':id' => $id]
+             );
+
+  if($n > 0) {
     [$ip, $site, $page, $botAsBits, $agent, $ref, $js] = $S->fetchrow('num');
-  } catch(\Throwable $e) {
-    $errno = $e->getCode();
-    $errmsg = $e->getMessage();
-
-    sqlBadInsert($S, $id);
-    sqlBadplayerInsert($S, $msg, $errno, $errmsg);
-
-    // Never goes to goaway()!
-    logInfo("tracker $msg: id=$id, id_real={$_SERVER['REMOTE_ADDR']}, errno=$errno, errmsg=$errmsg", __LINE__);
-    exit();
+  } else {
+    goaway($S, "tracker $msg: id=$id, id_real={$_SERVER['REMOTE_ADDR']}", __LINE__, true);
+    // GOAWAY
   }
 
   $js |= TRACKER_CSS;
@@ -136,10 +91,6 @@ if(($_GET['page'] ?? null) === "csstest") {
           ]
          );
 
-  // Now we can do the bots3 update because we have ip, agent, and page.
-
-  $S->updateBots3($ip, $agent, $page, $site, $botAsBits);
-  
   header("Content-Type: text/css");
   echo "/* csstest.css */";
   exit();
@@ -159,6 +110,7 @@ if($type = ($_GET['page'] ?? null)) {
 
   $errno = 0;
   $errmsg = '*undefined*';
+  $error = null;
   
   if($id === 'NONE' && ($tmp = ($_GET['amp;id'] ?? null)) !== null) {
     $error = "warming \$id=\$tmp: id=$tmp" .
@@ -199,8 +151,6 @@ if($type = ($_GET['page'] ?? null)) {
                  ':id' => $id,
                 ] 
                );
-
-        $S->updateBots3($ip, $agent, $page, $site, BOTS_NO_MYSITEMAP);
       } else {
         // Has $error ", $error" or null.
         goaway($S,
@@ -213,18 +163,15 @@ if($type = ($_GET['page'] ?? null)) {
       }
     }
 
-    sqlBadInsert($S, $id);
-    sqlBadplayerInsert($S, $msg, $errno, $errmsg);
-
     // Has $error ", $error" or null.
     goaway($S, "tracker.php $msg: " .
            "no mysitemap.json, method=" . ($_SERVER['REQUEST_METHOD'] ?? 'NONE') .
            ", script=" . ($_SERVER['SCRIPT_FILENAME'] ?? 'NONE') .
            ", uri=" . ($_SERVER['REQUEST_URI'] ?? 'NONE') .
-           ", ip_real=" . ($_SERVER['REMOTE_ADDR'] ?? 'NONE'),
+           ", ip_real=" . ($_SERVER['REMOTE_ADDR'] ?? 'NONE') .
            ", referer=" . ($_SERVER['HTTP_REFERER'] ?? 'NONE') .
            ", mysitemap=" . (isset($_GET['mysitemap']) ? 'PRESENT' : 'MISSING') .
-           "$error",
+           $error,
            __LINE__, false
           );
 
@@ -281,9 +228,6 @@ if($type = ($_GET['page'] ?? null)) {
     $errmsg = "ID is not numeric: $id";
 
     // No id, and ip, site, page, and agent are not yet valid. Use $S->...
-
-    sqlBadInsert($S, $id);
-    sqlBadplayerInsert($S, $msg, $errno, $errmsg);
 
     goaway($S,
            "GET ID_IS_NOT_NUMERIC: id=$id, ip_real='{$_SERVER['REMOTE_ADDR']}', site=$S->siteName, ".
@@ -343,8 +287,7 @@ if($type = ($_GET['page'] ?? null)) {
     if($difftime) {
       logInfo("tracker HAS DIFFTIME: ip=$ip, difftime=$difftime", __LINE__);
     } else {
-      //$botAsBits |= BOTS_COUNTED | BOTS_BOT;
-      $botAsBits |= BOTS_COUNTED; // BLP 2025-04-23 -  
+      $botAsBits |= BOTS_COUNTED;
       $js |= $or | TRACKER_BOT;
     }
     
@@ -381,8 +324,6 @@ if($type = ($_GET['page'] ?? null)) {
             ]
            );
   }
-
-  $S->updateBots3($ip, $agent, $page, $site, $botAsBits);
 
   $hexBotAsBits = dechex($botAsBits);
   
@@ -424,47 +365,8 @@ if($type = ($_GET['page'] ?? null)) {
 }
 // END OF GET LOGIC
 
-// Moved all of the JavaScript POST logic after the GET.
-// ****************************************************************
-// All of the following are the result of a javascript interactionl
-// ****************************************************************
-
-// If this is a POST from tracker.js via ajax get the $_site via a
-// file_get_contents($_POST['mysitemap']) but use the host from $_site->dbinfo->host above. See
-// SiteClass::getPageHead(), siteload.php. 
-
-if(isset($_POST)) {
-  // Here $_POST['isMeFalse'] is a string '1'.
-  if($_POST['isMeFalse'] ?? null) $_site->isMeFalse = true;
-
-  // This allow us to keep the tracker.php at bartonlp.com/otherpages with a
-  // symlink to vendor/bartonlp/site-class/includes/tracker.php
-  // There are two remote sites where I have to do a get_file_contentes(): HP-Envy and RPI.
-  // Everything on the server can use require.
-
-  $mysite = $_POST['mysitemap'] ?? null;
-
-  unset($_site);
-
-  $_site = json_decode(stripComments(file_get_contents($mysite)));
-  
-  if($_site === null) {
-    logInfo("tracker PRE-POST: \$_site is NULL, ip_real={$_SERVER['REMOTE_ADDR']}",__LINE__);
-    echo "ERROR \$_site is NULL";
-    throw new \RuntimeException(__CLASS__ . " " . __LINE__ . ": ERROR \$_site is NULL");
-    exit();
-  }
-  
-  $S = new dbPdo($_site);
-  $S->checkPageVersion();
-
-  // This is not exit!! We save $S in Database.
-  // Now everything will be set to $S.
-} 
-
-// $S is now valid!
-
-// Post an ajax error message
+// DEBUG. This is not from tracker.jr.
+// It is used for DEBUG only!
 
 if(($_POST['page'] ?? null) === 'ajaxmsg') {
   $msg = $_POST['msg'] ?? null;
@@ -486,6 +388,43 @@ if(($_POST['page'] ?? null) === 'ajaxmsg') {
   exit();
 }
 
+// ****************************************************************
+// Moved all of the JAVASCRIPT $_POST logic after the $_GET.
+// All of the following are the result of a JAVASCRIPT interactionl.
+// If this is a POST from tracker.js via ajax,
+// get the $_site via a file_get_contents($_POST['mysitemap']).
+// See SiteClass::getPageHead(), siteload.php. 
+// NOTE: all exits return to tracker.js with 'echo ...'.
+// ****************************************************************
+
+if(isset($_POST)) {
+  // Here $_POST['isMeFalse'] is a string '1'.
+  if($_POST['isMeFalse'] ?? null) $_site->isMeFalse = true;
+
+  // This allow us to keep the tracker.php at bartonlp.com/otherpages with a
+  // symlink to vendor/bartonlp/site-class/includes/tracker.php
+  // There are two remote sites where I have to do a get_file_contentes(): HP-Envy and RPI.
+  // Everything on the server can use require.
+
+  $mysite = $_POST['mysitemap'] ?? null;
+
+  unset($_site);
+
+  if(is_null($_site = json_decode(stripComments(file_get_contents($mysite))))) {
+    logInfo("tracker PRE-POST: \$_site is NULL, ip_real={$_SERVER['REMOTE_ADDR']}",__LINE__);
+    echo "ERROR: \$_site is NULL";
+    throw new \RuntimeException(__CLASS__ . " " . __LINE__ . ": ERROR \$_site is NULL");
+  }
+  
+  $S = new dbPdo($_site);
+  $S->checkPageVersion();
+
+  // This is not exit!! We save $S in dbPdo.
+  // Now everything will be set to $S.
+} 
+
+// $S is now valid!
+
 // 'start' is an ajax call from tracker.js. If JavaScript is enabled we should always do this.
 
 if(($_POST['page'] ?? null) === 'start') {
@@ -493,17 +432,15 @@ if(($_POST['page'] ?? null) === 'start') {
   $site = $_POST['site'] ?? null;
   $ip = $_POST['ip'] ?? null; // This is the real ip of the program. $S->ip will be the ip of ME.
   $agent = $_POST['agent'] ?? null;
-  //$visits = $_POST['visits'] ?? null; // Visits may be 1 or zero. tracker.js sets the mytime cookie.
   $thepage = $_POST['thepage'] ?? null;
   $ref = $_POST['referer'] ?? null;
 
   if(!$id) {
     logInfo("tracker START1 NO ID: site=$site, page=$thepage", __LINE__);
+    echo "Start ERROR: NO ID, site=$site, page=$thepage";
     exit();
   }
 
-  // Use hex value for $js, remove $java.
-  
   if($S->sql("select hex(botAsBits), isJavaScript, agent from $S->masterdb.tracker where id=:id",
              [':id' => $id]
             )
@@ -511,6 +448,7 @@ if(($_POST['page'] ?? null) === 'start') {
     [$hexBotAsBits, $js, $agent] = $S->fetchrow('num');
   } else { 
     logInfo("tracker START2: id=$id, ip=$ip, site=$site, page=$thispage,  Select of id=$id failed", __LINE__);
+    echo "Start ERROR: NO ID, failed id=$id, site=$site, page=$thepage";
     exit();
   }
 
@@ -526,7 +464,7 @@ if(($_POST['page'] ?? null) === 'start') {
           ]
          );
 
-  echo "Start OK, java=$js";
+  echo "Start OK: java=$js";
   exit();
 }
 
@@ -541,7 +479,7 @@ if(($_POST['page'] ?? null) === 'load') {
   
   if(!$id) {
     logInfo("tracker LOAD NO ID: ip=$ip, site=$site, page=$thepage", __LINE__);
-    echo "Load Error: no id, exiting";
+    echo "Load ERROR: no id, exiting";
     exit();
   }
 
@@ -570,9 +508,8 @@ if(($_POST['page'] ?? null) === 'load') {
            ':id' => $id,
           ]
          );
-  $S->updateBots3($ip, $agent, $thepage, $site, $botAsBits);
   
-  echo "Load OK, java=$js";
+  echo "Load OK: java=$js";
   exit();
 }
 
@@ -613,7 +550,7 @@ if(($_POST['page'] ?? null) === 'timer') {
 
   if(!$id) {
     logInfo("tracker TIMER_NOID: ip=$ip,site=$site, difftime=$time", __LINE__);
-    echo "Timer Error: no id, exiting";
+    echo "Timer ERROR: no id, exiting";
     exit();
   }
 
@@ -622,7 +559,7 @@ if(($_POST['page'] ?? null) === 'timer') {
              )
       ) {
     logInfo("tracker TIMER: No record for id=$id, site=$site, page=$thispage, time=$time", __LINE__);
-    echo "Timer Error: no tracker record";
+    echo "Timer ERROR: no tracker record";
     exit();
   }
 
@@ -636,13 +573,13 @@ if(($_POST['page'] ?? null) === 'timer') {
     if($S->isBot($agent)) {
       $hexBotAsBits = dechex($S->botAsBits);
 
-      echo "Timer1: botAsBits=$hexBotAsBits. This is a BOT, $id, $ip, $site, $thepage";
+      echo "Timer ERROR: botAsBits=$hexBotAsBits. This is a BOT, $id, $ip, $site, $thepage";
       exit(); // If this is a bot don't bother
     }
   } else {
     logInfo("tracker TIMER_EMPTY_AGENT: id=$id, ip=$ip, site=$site, page=$thepage, time=$time, difftime=$difftime, ".
             "java=$js2, botAsBits=$hexBotAsBits", __LINE__);
-    echo "Timer Error: no agent";
+    echo "Timer ERROR: no agent";
     exit();
   }
 
@@ -658,26 +595,28 @@ difftime=timestampdiff(second, starttime, now()) where id=:id",
           ]
          );
 
-  echo "Timer OK, visits: $visits, java=$js2, finger=$finger";
+  echo "Timer OK: visits: $visits, java=$js2, finger=$finger";
   exit();
 }
 // *********************************************
 // This is the END of the javascript AJAX calls.
 // *********************************************
 
-// GOAWAY is only used by the GET logic.
-// goaway($S, $msg, $myline=null, $type). If $type is true enter into badplayer.
-// GOAWAYNOW.
-// @param: $S SiteClass. The site class
-// @param: $msg string.  $msg should have a full header plus a message. That is it should have "tracker ...: other info.
-// @param: $myLine int. The line number where this occured. Default is null
-// @param: $type bool. False if $S is from the tracker mysitemap.json, true if from callers
-// mysitemap.json. Default to false.
-// @return: does not return it does an exit().
-
+// *****************************************************************************
+/**
+ * GOAWAY is only used by the GET logic.
+ * goaway($S, $msg, $myline=null, $type). If $type is true enter into badplayer.
+ * GOAWAYNOW.
+ * @param: $S SiteClass. The site class
+ * @param: $msg string.  $msg should have a full header plus a message. That is it should have "tracker ...: other info.
+ * @param: $myLine int. The line number where this occured. Default is null
+ * @param: $type bool. False if $S is from the tracker mysitemap.json,
+ *                     true if from callers mysitemap.json. Default to false.
+ * @return: does not return it does an exit().
+ */
 function goaway(dbPdo $S, string $msg, ?int $myline=null, bool $type=false): void {
   // If $type === false do the GOAWAYNON logic.
-  // If $type === true skip to GOAWAY ligic.
+  // If $type === true do the GOAWAY ligic.
   // The information is from the tracker.php mysitemap.json NOT the site that called this.
 
   $errno = 0;
@@ -705,7 +644,7 @@ function goaway(dbPdo $S, string $msg, ?int $myline=null, bool $type=false): voi
       $errno = "-103";  
       $errmsg = "GOAWAY: NO ID, $msg";
       
-      logInfo("tracker badplayer: no id, ip=$S->ip, site=$S->siteName, ".
+      logInfo("tracker no id: ip=$S->ip, site=$S->siteName, ".
               "page=$S->self, $errno, $errmsg, $S->agent, line=$myline");
     } else {
       // If this ID is not in the tracker table, add it with TRACKER_GOAWAY.
@@ -723,7 +662,7 @@ function goaway(dbPdo $S, string $msg, ?int $myline=null, bool $type=false): voi
               "isJavaScript=isJavaScript|:updateTrackerGoaway", 
               [
                ':id'                  => $id,
-               ':site'                => $S->siteName,
+               ':site'                => $S->siteDomain, // BLP 2026-11-05 - $S->siteName,
                ':ip'                  => $S->ip,
                ':agent'               => $S->agent,
                ':botAsBits'           => $botAsBits,

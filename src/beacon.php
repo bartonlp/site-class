@@ -142,7 +142,3 @@ $S->sql("
 update $S->masterdb.tracker set botAsBits=botAsBits|$botAsBits, endtime=now(), count=count+1,
 difftime=timestampdiff(second, starttime, now()),
 isJavaScript='$js' where id=$id");
-
-// Update bots3 table.
-
-$S->updateBots3($ip, $agent, $thepage, $site, $botAsBits);

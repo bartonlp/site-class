@@ -11,14 +11,14 @@ define("ERROR_CLASS_VERSION", "7.0.0");
 // Error class.
 
 class ErrorClass {
-  private static $noEmail = true;
+  private static $noEmail = true; // True means NO EMAIL!
   private static $development = false;
   private static $noHtml = false;
   private static $errType = null;
   private static $noOutput = false;
-  private static $noBacktrace = false; // BLP 2023-06-22
-  private static $noLastQuery = false; // BLP 2025-04-29 -
-  private static $noErrorId = false; // BLP 2025-04-29 -
+  private static $noBacktrace = false; 
+  private static $noLastQuery = false; 
+  private static $noErrorId = false; 
   
   static public function setErrorType($bits) {
     self::$errType = $bits;
@@ -60,11 +60,8 @@ class ErrorClass {
     return self::$noBacktrace;
   }
 
-  // if we set development also set noEmai!
-  
   static public function setDevelopment($b) {
     self::$development = $b;
-    self::$noEmail = $b;
   }
 
   static public function getDevelopment() {
