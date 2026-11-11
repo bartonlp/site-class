@@ -88,7 +88,7 @@ $xip = $clean($data['xip'] ?? 'unknown', 100);
 $page = $clean($data['page'] ?? 'unknown', 4096);
 
 $entry = sprintf(
-                 "[%s] [%s] [%s] [%s] ip=%s, xip=%s,page=%s, %s in %s on line %d\n",
+                 "[%s] [%s] [%s] [%s] ip=%s, xip=%s, page=%s, %s in %s on line %d\n",
                  date('d-M-Y H:i:s e'),
                  strtoupper($type),
                  $computer,

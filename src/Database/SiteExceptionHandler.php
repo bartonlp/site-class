@@ -7,7 +7,7 @@
 namespace bartonlp\SiteClass\Database;
 use SendGrid\Mail\Mail;
 
-define("EXCEPTION_VERSION", "7.0.2"); // BLP 2026-09-20 - 
+define("EXCEPTION_VERSION", "7.3.0"); // BLP 2026-11-09 - Restore original handler with central logging. 
 
 class SiteExceptionHandler {
   private static bool $initialized = false;
@@ -23,7 +23,7 @@ class SiteExceptionHandler {
     self::$cspNonce = $nonce;
   }
   
-  /*
+  /**
    * init. Initialize my exception handler
    */
   public static function init(): void {
@@ -31,9 +31,280 @@ class SiteExceptionHandler {
       return;
     }
 
-    // Don't do this ever again.
-    
     self::$initialized = true;
+
+    set_exception_handler([self::class, 'my_exceptionhandler']);
+    register_shutdown_function([self::class, 'shutdownHandler']);
+  }
+
+  /**
+   * Shut Down Handler
+   * When the system shuts down, handle any errors outstanding.
+   *
+   */
+  public static function shutdownHandler(): void {
+    $error = error_get_last();
+
+    if($error && $error['type'] === E_ERROR) {
+      // Handle fatal error gracefully
+
+      error_log("shutdownHandler FATAL:  msg={$error['message']}, file={$error['file']} ,line={$error['line']}");
+
+      if(php_sapi_name() === 'cli') {
+        // Terminal output
+        echo "FATAL ERROR: {$error['message']} in {$error['file']} on line {$error['line']}\n";
+      } else {
+        // Browser output
+        if(!headers_sent()) {
+          http_response_code(500);
+          header('Content-Type: text/html; charset=utf-8');
+        }
+
+        if(ErrorClass::getNoHtml() === true) {
+          echo "FATAL ERROR: {$error['message']} in {$error['file']} on line {$error['line']}";
+        } else {
+          echo <<<EOF
+<style nonce='$nonce'>
+#fatal-error {
+  text-align: center;
+  background-color: white;
+  border: 1px solid black;
+  width: 85%;
+  margin: auto auto;
+  padding: 10px;
+}
+.red { color: red; }
+</style>
+<div id='fatal-error'>
+<h1 class='red'>Fatal Error</h1>
+<p>{$error['message']}<br>in {$error['file']} on line {$error['line']}</p>
+</div>
+EOF;
+        }
+      }
+    }
+  }
+
+  /**
+   * my_exceptionhandler. Handle exceptions
+   * @param: Throwable $e. Exception or Error
+   * @return: void
+   */
+  public static function my_exceptionhandler(\Throwable $e): void {
+    if (php_sapi_name() !== 'cli' && ob_get_level() > 0) {
+      ob_clean();
+    }
+
+    $errorType = $e instanceof \Error
+                 ? 'Runtime Error'
+                 : ($e instanceof \Exception ? 'Exception' : 'Throwable');
+
+    // Get dbPdo::$lastQuery
+
+    $last = $param = null;
+
+    if(ErrorClass::getNoLastQuery() !== true && class_exists('dbPdo', false)) {
+      $last  = dbPdo::$lastQuery ?? null;
+      $param = dbPdo::$lastParam ?? null;
+    }
+    
+    // Callback to get the user ID if the callback exists
+
+    $userId = '';
+
+    if(ErrorClass::getNoErrorId() !== true) {
+      if(function_exists('ErrorGetId')) {
+        $userId = "User: " . \ErrorGetId();
+      }
+
+      if(!$userId) {
+        // This is the same default userId that ErrorGetId() would return
+
+        $ip    = $_SERVER['REMOTE_ADDR']    ?? 'unknown';
+        $agent = $_SERVER['HTTP_USER_AGENT'] ?? 'unknown';
+
+        $userId = "ip=$ip, agent=$agent";
+      }
+    }
+
+    if(ErrorClass::getNoBackTrace() !== true) {
+      $stackTrace = self::formatStackTrace($e);
+    }
+
+    $previous = '';
+    
+    if($e->getPrevious()) {
+      $previous = "\nPrevious: " . $e->getPrevious()->getMessage() . "\n";
+    }
+                 
+    $paramStr = $param ? "lastParam=$param\n" : null;
+
+    $file = $e->getFile();
+    $line = $e->getLine();
+    $message = $e->getMessage();
+    
+    $output = sprintf("#0 %s(%s) thrown in %s on line %s\n",
+                  get_class($e),
+                  $message,
+                  $file,
+                  $line
+                 );
+
+    $error = $output .
+             "{$stackTrace}{$previous}lastQuery=$last\n{$paramStr}$userId";
+
+    // $err is for CLI
+    
+    $err = preg_replace("~\\n~", ", ", $error);
+    
+    // Should we send an email?
+
+    if(ErrorClass::getNoEmail() !== true) {
+      $s = $GLOBALS["_site"];
+      error_log("SENDGRID");
+      $email = new Mail();
+
+      $email->setFrom("ErrorMessage@bartonphillips.com");
+      $email->setSubject($errorType);
+      $email->addTo($s->EMAILADDRESS);
+
+      // Plain text version.
+      $email->addContent("text/plain", $error);
+
+      // HTML version.
+      $html = nl2br(
+                    htmlspecialchars($error, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8')
+                   );
+
+      $email->addContent("text/html", $html);
+
+      try {
+        $apiKey = require "/home/barton/PASSWORDS/sendgrid-api-key";
+        $sendgrid = new \SendGrid($apiKey);
+
+        $response = $sendgrid->send($email);
+
+        // Add $resp and use it below. I had in error_log $response->statusCode()
+        // instead of response and that caused an error.
+      
+        if(($resp = $response->statusCode()) > 299) {
+          error_log("Exception.class: sendgrid error, $resp, response header: " . print_r($response->headers()));
+        }
+      } catch(\Throwable $mailEx) {
+        error_log("Exception.class: email send failed: " . $mailEx->getMessage());
+      }
+    }
+
+    // Log the raw error info.
+    // This error_log should always stay in!! *****************
+    error_log("Exception.class $errorType: $err");
+    // ********************************************************
+
+    // Add forwardException
+    self::forwardException($e);
+    
+    // Are we in development mode?
+    $nonce = htmlspecialchars(
+                              self::$cspNonce,
+                              ENT_QUOTES | ENT_SUBSTITUTE,
+                              "UTF-8"
+                             );
+    
+    if(ErrorClass::getDevelopment() !== true) {
+      // Not in development mod. Minimal error message
+      $displayError = <<<EOF
+<p>The webmaster has been notified of this error and it should be fixed shortly.
+Please try again in a couple of hours.</p>
+EOF;
+    } elseif(ErrorClass::getNoHtml() === true) {
+      // No HTML
+      
+      $displayError = "$errorType: $err"; // No HTML means /n only
+    } else {
+      // Yes send full HTML
+      $displayError = <<<EOF
+<style nonce='$nonce'>
+body { font-family: system-ui, sans-serif; }        
+.error_message {
+  margin: 2em auto;
+  padding: 1em;
+  max-width: 90vw;
+  width: 100%;
+  background: #f8f8f8;
+  border: 1px solid #ccc;
+  border-radius: 8px;
+  overflow-x: auto;
+}
+.error_message h1 {
+  text-align: center;
+  color: red;
+  font-size: 2em;
+}
+.error_message pre {
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-size: 1.5em;
+  color: #333;
+}
+</style>
+        
+<div class="error_message">
+<h1>$errorType</h1>
+<pre>
+$error
+</pre>
+</div>
+EOF;
+    }
+
+    // Should we output this message to the screen?
+    
+    if(ErrorClass::getNoOutput() !== true) {
+      // Yes, output it.
+      
+      //************************
+      // Don't remove this echo
+      if(php_sapi_name() === 'cli') {
+        $displayError = $err; // without all the html
+      }
+      echo $displayError; // on CLI this outputs to the console, on apache it goes to the client screen.
+      //***********************
+    }
+    return;
+  }
+
+  /**
+   * Forward Exception
+   *
+   */
+  public static function forwardException(\Throwable $e): void {
+    $message = sprintf(
+                       "Uncaught %s: %s in %s:%d\nStack trace:\n%s",
+                       get_class($e),
+                       $e->getMessage(),
+                       $e->getFile(),
+                       $e->getLine(),
+                       $e->getTraceAsString()
+                      );
+    // DigitalOcean: write the exception locally with context.
+    if(is_file('/home/barton/php-logs/CENTRAL_SERVER')) {
+      $computer = gethostname() ?: 'unknown';
+      $site = $_SERVER['HTTP_HOST'] ?? 'CLI';
+      $ip = $_SERVER['REMOTE_ADDR'] ?? 'CLI';
+      $xip = $_SERVER['SERVER_ADDR'] ?? 'CLI';
+      $page = $_SERVER['REQUEST_URI'] ?? 'CLI';
+
+      error_log(
+                "[ERROR] [$computer] [$site] " .
+                "ip=$ip, xip=$xip, page=$page, $message"
+               );
+      return;
+    }
+
+    // Forward the exception from HP-Envy, Rpi, Spin or Aspine.
+    if(!sendCentralLog('error', $message, $e->getFile(), $e->getLine())) {
+      error_log("CENTRAL ERROR DELIVERY FAILED: " . $e->getMessage());
+    }
   }
 
   /*
@@ -86,155 +357,5 @@ class SiteExceptionHandler {
     }
 
     return $output;
-  }
-
-  /**
-   * logCentralError
-   */
-  private static function logCentralError(
-                                          string $message,
-                                          string $file,
-                                          int $line
-                                         ): void {
-    $centralFile = '/home/barton/php-logs/PHP_ERRORS.log';
-
-    $realip = trim(
-                   explode(
-                           ',',
-                           $_SERVER['HTTP_X_FORWARDED_FOR']
-                           ?? $_SERVER['REMOTE_ADDR']
-                           ?? 'unknown'
-                          )[0]
-                  );
-
-    // DigitalOcean writes directly.
-    
-    if (
-        is_file('/home/barton/php-logs/CENTRAL_SERVER') &&
-        is_writable($centralFile)
-       )
-    {
-      $computer = PHP_SAPI === 'cli'
-                  ? (gethostname() ?: 'unknown')
-                  : $realip;
-      $site = $_SERVER['HTTP_HOST'] ?? (gethostname() ?: 'CLI');
-      $ip = $_SERVER['REMOTE_ADDR'] ?? 'CLI';
-      $xip = $_SERVER['SERVER_ADDR'] ?? 'CLI';
-      $page = $_SERVER['REQUEST_URI'] ??
-              ($_SERVER['SCRIPT_FILENAME'] ?? 'CLI');
-
-      $entry = sprintf(
-                       "[%s] [ERROR] [%s] [%s] ip=%s, xip=%s,page=%s, %s in %s on line %d\n",
-                       date("d-M-Y H:i:s e"),
-                       $computer,
-                       $site,
-                       $ip,
-                       $xip,
-                       $page,
-                       $message,
-                       $file,
-                       $line
-                      );
-
-      error_log($entry, 3, $centralFile);
-      return;
-    }
-
-    // Spin and RPi send to DigitalOcean.
-     
-    if (!self::sendCentralLog(
-                              'error',
-                              $message,
-                              $file,
-                              $line
-                             )) {
-
-      // Preserve it locally if delivery fails.
-
-      error_log(
-                "CENTRAL ERROR DELIVERY FAILED: " .
-                "$message in $file on line $line"
-               );
-    }
-  }
-
-  /**
-   * sendCentralLog
-   */
-  private static function sendCentralLog(
-                                         string $type,
-                                         string $message,
-                                         string $file,
-                                         int $line
-                                        ): bool {
-    if (!function_exists('curl_init')) {
-      return false;
-    }
-
-    $tokenFile = PHP_OS_FAMILY === 'Windows'
-                 ? 'C:/Apache24/conf/php-log-token'
-                 : '/etc/site-class/log-token';
-
-    if (!is_readable($tokenFile)) {
-      return false;
-    }
-
-    $token = trim((string) file_get_contents($tokenFile));
-
-    if ($token === '') {
-      return false;
-    }
-
-    $realip = trim(
-                   explode(
-                           ',',
-                           $_SERVER['HTTP_X_FORWARDED_FOR']
-                           ?? $_SERVER['REMOTE_ADDR']
-                           ?? 'unknown'
-                          )[0]
-                  );
-
-    $payload = json_encode([
-                            'type'     => $type,
-                            'computer' => $realip,
-                            'site'     => $_SERVER['HTTP_HOST'] ?? 'CLI',
-                            'ip'       => $_SERVER['REMOTE_ADDR'] ?? 'unknown',
-                            'xip'      => $_SERVER['SERVER_ADDR'] ?? 'unknown',
-                            'page'     => $_SERVER['REQUEST_URI'] ?? 'unknown',
-                            'message'  => $message,
-                            'file'     => $file,
-                            'line'     => $line
-                                        ], JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
-    if ($payload === false) {
-      return false;
-    }
-
-    $curl = curl_init('https://bartonlp.com/otherpages/receive-log.php');
-
-    if ($curl === false) {
-      return false;
-    }
-
-    curl_setopt_array($curl, [
-                              CURLOPT_POST           => true,
-                              CURLOPT_POSTFIELDS     => $payload,
-                              CURLOPT_HTTPHEADER     =>
-        [
-         'Content-Type: application/json',
-         'X-Log-Token: ' . $token
-        ],
-                              CURLOPT_RETURNTRANSFER => true,
-                              CURLOPT_CONNECTTIMEOUT => 1,
-                              CURLOPT_TIMEOUT        => 2
-      ]);
-
-    $result = curl_exec($curl);
-    $status = curl_getinfo(
-                           $curl,
-                           CURLINFO_RESPONSE_CODE
-                          );
-    curl_close($curl);
-    
-    return $result !== false && $status === 204;
   }
 }

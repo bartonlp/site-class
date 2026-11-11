@@ -733,34 +733,6 @@ function escapeaposDeep(string $value): string {
  *
  * @param string $info The information to log.
  */
-/*
-function logInfo(string $info, int $line=null):void {
-  if(!str_contains($info, ':')) {
-    $info = "(MESSAGE) $info";
-  }
-  if($line) {
-    $info .= ", line=$line";
-  }
-  error_log("$info");
-}
-
-function logInfo(string $info, int $line=null):void {
-  if(!str_contains($info, ':')) {
-    $info = "(MESSAGE) $info";
-  }
-
-  if($line) {
-    $info .= ", line=$line";
-  }
-
-  $sent = sendCentralLog('info', $info, __FILE__, $line ?? 0);
-
-  if(!$sent) {
-    error_log("CENTRAL INFO DELIVERY FAILED: $info");
-  }
-}
-*/
-
 function logInfo(string $info, int $line=null):void {
   if(!str_contains($info, ':')) {
     $info = "(MESSAGE) $info";
@@ -826,18 +798,20 @@ function sendCentralLog(
                           'type' => $type,
                           'computer' => gethostname() ?: 'unknown',
                           'ip' => $_SERVER['REMOTE_ADDR'] ?? 'CLI',
+                          'xip' => $_SERVER['SERVER_ADDR'] ?? 'CLI',
                           'site' => $_SERVER['HTTP_HOST'] ?? 'CLI',
                           'page' => $_SERVER['REQUEST_URI'] ?? 'CLI',
                           'message' => $message,
                           'file' => $file,
-                          'line' => $line
-                         ], JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
+                          'line' => $line,
+                         ], JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE
+                        );
 
   if($payload === false) {
     return false;
   }
 
-  $curl = curl_init('https://bartonphillips.com/receive-log.php');
+  $curl = curl_init('https://bartonlp.com/otherpages/receive-log.php');
 
   if($curl === false) {
     return false;
