@@ -430,8 +430,8 @@ function getBrowserInfo(string $agent): array {
   
   if(preg_match("~\+?https?://~", $agent) === 1) {
     $trackerbits = TRACKER_BOT;
-  } else {
-
+  }
+  
   return [
           $browser,
           $engine,
@@ -546,7 +546,7 @@ function addClassesToTableColumns_dom_x(string $desc, array $columns, string $pr
 /**
  * addClassesToTableColumns_dom
  */
-function addClassesToTableColumns_dom(string $desc, array $columns, string $prefix=''):string {
+function addClassesToTableColumns_dom(string $desc, array $columns, string $prefix=''): string {
   // Build two maps: base (unprefixed) and target (prefixed)
   $baseMap   = []; // [colIndex => 'id' | 'site' | ...]
   $targetMap = []; // [colIndex => 'tracker_id' | 'trk_site' | ...]
@@ -698,7 +698,7 @@ function escapeaposDeep(string $value): string {
  *
  * @param string $info The information to log.
  */
-function logInfo(string $info, int $line=null):void {
+function logInfo(string $info, int $line=null): void {
   if(!str_contains($info, ':')) {
     $info = "(MESSAGE) $info";
   }
@@ -740,7 +740,7 @@ function sendCentralLog(
                         string $message,
                         string $file,
                         int $line
-                       ):bool {
+                       ): bool {
   if(!function_exists('curl_init')) {
     return false;
   }
@@ -806,7 +806,7 @@ function sendCentralLog(
  * Check $mysitemap is valid.
  *
  */
-function isMysitemapValid($mysitemap):void {
+function isMysitemapValid($mysitemap): void {
   if(PHP_SAPI === 'cli') {
     return;
   }
