@@ -313,38 +313,6 @@ function decodeSites(int $bitmask, array $map): array {
 }
 
 /**
- * Build the Error Constance map.
- * map is key=>value.
- */
-function buildErrorConstantMap(string $prefix='BOTS_', string $section='user'): array {
-  $map = array_filter(
-                      get_defined_constants(true)[$section] ?? [],
-                      fn($k) => str_starts_with($k, $prefix),
-                      ARRAY_FILTER_USE_KEY
-                     );
-  return $map; // return name=>type
-}
-
-/**
- * Given the error $type as an integer form functions like error_get_last() etc.
- * Get the error constant as a string like 'E_Error' or E_Warning' etc.
- */
-function getErrorConstantName(int $type, string $prefix='BOTS_', string $section='user'): string {
-  $kvmap = array_filter(
-                      get_defined_constants(true)[$section] ?? [],
-                      fn($k) => str_starts_with($k, $prefix),
-                      ARRAY_FILTER_USE_KEY
-                     );
-
-  // $kvmap is name=>type
-  // Flip the array so it it type=>name.
-  
-  $vkmap = array_flip($kvmap);
-
-  return $vkmap[$type] ?? "UNKNOWN ($type)";
-}
-
-/**
  * Helper for preg_match that lets me look into an array of items.
  * @param: $pattern string. Search patteren.
  * @param: $inputs array. An array of items to seach through.
@@ -371,22 +339,18 @@ function preg_match_any(string $pattern, array $inputs, ?array &$m=null): bool {
  * This helper function does NO database logic.
  */
 function getBrowserInfo(string $agent): array {
-  $botbits = 0;
-  $trackerbits = 0;
+  $trackerbits = TRACKER_ZERO;
   
   if(empty($agent)) {
-    $botbits = BOTS_NOAGENT;
-
     // Without an agent the rest of this makes no sense.
-    // $browser='NO_AGENT', $engin='NO_ENGINE', $botbits=BOTS_NOAGENT, $trackerbits=0, $isBot=true.
+    // $browser='NO_AGENT', $engin='NO_ENGINE', $trackerbits=0, $isBot=true.
     
-    return ['NO_AGENT', 'NO_ENGINE', BOTS_NOAGENT, 0, true]; 
+    return ['NO_AGENT', 'NO_ENGINE', $trackerbits, true]; 
   }
 
   $pattern = "~duckduckgo|googlebot|bingbot|slurp|yandex|baiduspider|telegrambot|facebookexternalhit|".
              "brave| edg/|edge/|firefox|chrome|crios|safari|trident|msie|opera|konqueror~i";
 
-  $isBot = false;
   $browser = 'Unknown'; // If not found in preg_match_all this is the default.
 
   if(preg_match_all($pattern, $agent, $matches)) {
@@ -437,6 +401,17 @@ function getBrowserInfo(string $agent): array {
     }
   }
 
+  // Look for iPhone or Android
+
+  if(preg_match("~android|iphone~i", $agent, $m) === 1) {
+    if(stripos($agent, 'android') !== false && stripos($agent, 'chrome') !== false) {
+      $browser = "{$m[0]},Chrome";
+      $engine = "Blink";
+    } else { 
+      $browser = "{$m[0]},$browser";
+    }
+  }
+
   // Detect engine
 
   $engine = "Unknown";
@@ -451,46 +426,36 @@ function getBrowserInfo(string $agent): array {
     $engine = 'Unknown';
   }
 
-  if(preg_match("~@|bot|spider|scan|HeadlessChrome|python|java|wget|nutch|perl|libwww|lwp-trivial|curl|PHP/|urllib|".
-                "crawler|GT::WWW|Snoopy|MFC_Tear_Sample|HTTP::Lite|PHPCrawl|URI::Fetch|Zend_Http_Client|".
-                "http client|PECL::HTTP|Go-|python~i", $agent) === 1)
-  { 
-    // If we got a 1 this is a match
-
-    $isBot = true;
-    $botbits |= BOTS_MATCH;
-  }
-
-  // BLP 2025-04-21 - Look for iPhone or Android
-
-  if(preg_match("~android|iphone~i", $agent, $m) === 1) {
-    if(stripos($agent, 'android') !== false && stripos($agent, 'chrome') !== false) {
-      $browser = "{$m[0]},Chrome";
-      $engine = "Blink";
-    } else { 
-      $browser = "{$m[0]},$browser";
-    }
-  }
-
+  $isBot = isBot($agent);
+  
   if(preg_match("~\+?https?://~", $agent) === 1) {
-    $isBot = true;
-    $botbits |= BOTS_GOODBOT;
-  }
-
-  // If goodbot, no agent or match is set then add bot to the list.
-  
-  if($botbits & (BOTS_GOODBOT | BOTS_NOAGENT | BOTS_MATCH)) { // If this is true (not zero)
-    $botbits |= BOTS_BOT;
     $trackerbits = TRACKER_BOT;
-  }
-  
+  } else {
+
   return [
           $browser,
           $engine,
-          $botbits,
           $trackerbits,
           $isBot,
          ];
+}
+
+/**
+ * Is Bot
+ *
+ */
+function isBot(string $agent):bool {
+  if(preg_match("~\+?https?://~", $agent) === 1) {
+    return true;
+  }
+  
+  if(preg_match("~@|bot|spider|scan|HeadlessChrome|python|java|wget|nutch|perl|libwww|lwp-trivial|curl|PHP/|urllib|".
+                "crawler|GT::WWW|Snoopy|MFC_Tear_Sample|HTTP::Lite|PHPCrawl|URI::Fetch|Zend_Http_Client|".
+                "http client|PECL::HTTP|Go-|python~i", $agent) === 1) {
+    return true;
+  } else {
+    return false;
+  }
 }
 
 /**

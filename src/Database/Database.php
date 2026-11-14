@@ -63,7 +63,6 @@ class Database extends dbPdo {
         }
       }
       
-      $this->isBot($this->agent); // This set $this->isBot, it also does isMe() so I never get set as a bot!
       $this->tracker();    // This logs Me and everybody else but uses the $this->isBot bitmap!
       $this->updatemyip(); // Update myip if it is ME
 
@@ -121,7 +120,6 @@ class Database extends dbPdo {
    * This method:
    * - Analyzes the user-agent string to determine browser, engine, bot status, and tracker bits.
    * - Logs the visitor into the `tracker` table with appropriate flags.
-   * - Updates the `bots3` table to record bot signature behavior.
    * - Sets internal tracking variables used elsewhere in the request lifecycle.
    * - Optionally logs diagnostic information if `DEBUG_TRACKER_BOTINFO` is enabled.
    *
@@ -140,7 +138,7 @@ class Database extends dbPdo {
     $java = 0;
     $botAsBits = null;
     
-    [$browser, $engine, $botbits, $trackerbits, $this->isBot] = getBrowserInfo($agent); // from helper-functions.php
+    [$browser, $engine, $trackerbits, $this->isBot] = getBrowserInfo($agent); // from helper-functions.php
 
     // Explanation.
     // Here we set $java (isJavaScript) to TRACKER_BOT or zero.
@@ -153,12 +151,6 @@ class Database extends dbPdo {
     // regex. Such visitor leave very little footprint.
 
     $java = $this->isMe() ? TRACKER_ME : TRACKER_ZERO;
-
-    if($this->isBot) {
-      $java |= TRACKER_BOT;
-      $botAsBits |= $botbits | BOTS_SITECLASS; // BLP 2025-04-23 -  
-    }
-
     $java |= $trackerbits;
     
     // The primary key is id which is auto incrementing so every time we come here we create a
@@ -371,7 +363,7 @@ on duplicate key update count=count+1, lasttime=now()");
       $tbls[] = $tbl;
     }
 
-    $ar = array_diff(['badplayer', 'bots3', 'counter', 'myip', 'logagent', 'geo', 'interaction'], $tbls);
+    $ar = array_diff(['counter', 'myip', 'logagent', 'geo', 'interaction'], $tbls);
     if(!empty($ar)) {
       [$err, $errmsg, $errfile, $errline] = error_get_last();
       

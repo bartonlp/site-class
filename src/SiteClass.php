@@ -370,17 +370,32 @@ EOF;
 
     if(!is_null($this->headFile)) {
       try {
-        if(($p = require($this->headFile)) !== 1) {
-          // $p has the contents of the header file.
-          $pageHeadText = "{$html}\n$p";
+        if($this->headFile === "1") {
+          $pageHeadText = "{$html}\n" .
+                          $this->renderHtmlTemplate(
+            "https://bartonphillips.com/includes/head.i.html",
+            $h,
+            "h"
+            );
         } else {
-          // require returned 1 which is wrong!!
-        
-          throw new \InvalidArgumentException(__CLASS__ . " " . __LINE__ .
-                                              ": $this->siteName, getPageHead() headFile '$this->headFile' returned 1");
+          $p = require($this->headFile);
+
+          if($p !== 1) {
+            $pageHeadText = "{$html}\n$p";
+          } else {
+            throw new \InvalidArgumentException(
+                                                __CLASS__ . " " . __LINE__ .
+                                                ": $this->siteName, getPageHead() headFile '$this->headFile' returned 1"
+                                               );
+          }
         }
       } catch(\Throwable $e) {
-        $pageHeadText = "{$html}\n" . $this->renderHtmlTemplate("https://bartonphillips.com/includes/head.i.html", $h, "h");
+        $pageHeadText = "{$html}\n" .
+                        $this->renderHtmlTemplate(
+          "https://bartonphillips.com/includes/head.i.html",
+          $h,
+          "h"
+          );
       }
     } else {
       // Make a default <head>
@@ -449,17 +464,30 @@ EOF;
 
     if(!is_null($this->bannerFile)) {
       try {
-        if(($p = require($this->bannerFile)) !== 1) {
-          // $p has the contents of the header file.
-          $pageBannerText = $p;
+        if($this->bannerFile === "1") {
+          $pageBannerText = $this->renderHtmlTemplate(
+            "https://bartonphillips.com/includes/banner.i.html",
+            $b,
+            "b"
+            );
         } else {
-          // require returned 1 which is wrong!!
-        
-          throw new \InvalidArgumentException(__CLASS__ . " " . __LINE__ .
-                                              ": $this->siteName, getPageBanner() bannerFile '$this->bannerFile' returned 1");
+          $p = require($this->bannerFile);
+
+          if($p !== 1) {
+            $pageBannerText = "$p";
+          } else {
+            throw new \InvalidArgumentException(
+                                                __CLASS__ . " " . __LINE__ .
+                                                ": $this->siteName, getPageBanner() bannerFile '$this->bannerFile' returned 1"
+                                               );
+          }
         }
       } catch(\Throwable $e) {
-        $pageBannerText = $this->renderHtmlTemplate("https://bartonphillips.com/includes/banner.i.html", $b, "b");
+        $pageHeadText = $this->renderHtmlTemplate(
+          "https://bartonphillips.com/includes/banner.i.html",
+          $b,
+          "b"
+          );
       }
     } else {
       // a default banner
@@ -572,17 +600,30 @@ EOF;
 
     if(!is_null($this->footerFile)) {
       try {
-        if(($p = require($this->footerFile)) !== 1) {
-          // $p has the contents of the header file.
-          $pageFooterText = $p;
+        if($this->footerFile === "1") {
+          $pageFooterText = $this->renderHtmlTemplate(
+            "https://bartonphillips.com/includes/footer.i.html",
+            $f,
+            "f"
+            );
         } else {
-          // require returned 1 which is wrong!!
-        
-          throw new \InvalidArgumentException(__CLASS__ . " " . __LINE__ .
-                                              ": $this->siteName, getPageFootter() footerFile '$this->footerFile' returned 1");
+          $p = require($this->footerFile);
+
+          if($p !== 1) {
+            $pageFooterText = "$p";
+          } else {
+            throw new \InvalidArgumentException(
+                                                __CLASS__ . " " . __LINE__ .
+                                                ": $this->siteName, getPageFooter() footerFile '$this->footerFile' returned 1"
+                                               );
+          }
         }
       } catch(\Throwable $e) {
-        $pageFooterText = $this->renderHtmlTemplate("https://bartonphillips.com/includes/footer.i.html", $f, "f");
+        $pageFooterText = $this->renderHtmlTemplate(
+          "https://bartonphillips.com/includes/footer.i.html",
+          $f,
+          "f"
+          );
       }
     } else {
       $pageFooterText = <<<EOF

@@ -2,8 +2,7 @@
 // robots-sitemap.php (conbined file).
 // The .htaccess file has: ReWriteRule ^robots\.txt$ robots.php [L,NC] and
 // ReWriteRule ^sitemap\.xml$ sitemap.php [L,NC].
-// This file reads the corresponding txt file and outputs it and then gets the user agent string and
-// saves it in the bots3 table.
+// This file reads the corresponding txt file and outputs it.
 // NOTE: this file can only be run using PDO with the mysql engine!
 
 define("ROBOT_SITEMAP_VERSION", '4.0.3'); // BLP 2026-10-06 - see date
@@ -40,7 +39,7 @@ $info = file_get_contents("./$file");
 header("Content-Type: text/plain; charset=UTF-8");
 echo <<<EOF
 $info
-# From $file
+# From \$file
 EOF;
 
 // If I have me return or doSiteClass !== true.
@@ -103,8 +102,8 @@ switch(basename($S->self)) {
 // Is this a bot? We know that the client looked at the robots.txt but this might not really be a
 // bot.
 
-if($S->isBot($agent)) {
-  $java |= $S->trackerBotInfo;
+if(isBot($agent)) { // From helper-functions().
+  $java |= $botBits;
   $botBits |= $S->botAsBits;
 }
 

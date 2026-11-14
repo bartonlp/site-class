@@ -33,13 +33,13 @@ class dbPdo extends PDO {
   public
       $b_inlineScript, $emailAddress,
       $noEmailAddress, $noCopyright, $noAddress,
-      $msg, $msg1, $msg2, $ctrmsg, 
+      $msg, $msg1, $msg2, $ctrmsg, $webServer,
       $nofooter, $nointeraction, $noCssLastId, $trackerImgPhone,
       $trackerImgPhone2, $nojquery, $htmlextra, $preheadcomment,
       $link, $cssLink, $h_extra, $h_script, $h_inlineScript, $css,
       $defaultCss, $meta, $viewport, $charset, $keywords,
       $base, $desc, $canonical, $trackerImg2, $address, $botAsBits,
-      $b_script, $mainTitle, $title, $LAST_ID, $doSiteClass, $isBot, $geoLocation,
+      $b_script, $mainTitle, $title, $LAST_ID, $doSiteClass, $geoLocation,
       $headFile, $bannerFile, $footerFile,
       $siteDomain;
   
@@ -148,7 +148,7 @@ class dbPdo extends PDO {
   // other values
   public bool $isMeFalse = false;
   
-  use UserAgentTools; // This is a trait for isMe(), isMyIp(), isBot(), setSiteCookie() and getIp().
+  use UserAgentTools; // This is a trait for isMe(), isMyIp(), setSiteCookie() and getIp().
                       // Putting it here means these are available to the entire hierarchy.
   use WarnToExceptionHandler; 
 
@@ -229,7 +229,7 @@ class dbPdo extends PDO {
       $this->$k = $v; // $this->$key = $value.
     }
 
-    // BLP 2026-08-29 - Add csp
+    // Add csp
     $this->configureCsp($this);
     // ************************
     

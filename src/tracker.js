@@ -383,13 +383,6 @@ jQuery(document).ready(function($) {
         
         const msg = `Timer: next difftime=${difftime/1000}`;
         
-        // BLP 2025-03-24 - FOR DEBUG. Looking to see why I am not seeing timer entries.?
-        //if(!difftime) {
-        //  postAjaxMsg(msg, mysitemap, thepage, lastId).then(ajaxData => {
-        //    console.log(`This is ajaxData (${ajaxData}) from trackerUrl(${trackerUrl})`);
-        //  });
-        //}
-        
         setTimeout(runtimer, time);        
       }
     });

@@ -14,7 +14,7 @@
    -105 = tracker: NO RECORD for id=$id, type=$msg
 */
 
-define("TRACKER_VERSION", "7.1.3");
+define("TRACKER_VERSION", "7.3.0");
 
 $_site = require_once getenv("SITELOADNAME");
 
@@ -34,6 +34,7 @@ $_site = require_once getenv("SITELOADNAME");
 // 'https://..." or relative like "./something". You may need to put symlinks in the home directory.
 // If you are using the standard /var/www/vendor/bartonlp/site-class/includes/siteload.php, there
 // is no need for the 'trackerLocation' and 'trackerLocationJs'.
+// That means all of my personal URLs need it but DigitalOcean does not.
 // *************************************************************
 
 if(($__VERSION_ONLY ?? false) === true) {
@@ -271,7 +272,7 @@ if($type = ($_GET['page'] ?? null)) {
   
   $ref = $_SERVER["HTTP_REFERER"] ?? null;
 
-  if(empty($agent) || $S->isBot($agent) || $type == "noscript") {
+  if(empty($agent) || isBot($agent) || $type == "noscript") { // isBot() from helper-functions()
     $botAsBits |= $S->botAsBits;
     
     if(empty($site)) $site = "NO_SITE";
@@ -447,7 +448,7 @@ if(($_POST['page'] ?? null) === 'start') {
       ) {
     [$hexBotAsBits, $js, $agent] = $S->fetchrow('num');
   } else { 
-    logInfo("tracker START2: id=$id, ip=$ip, site=$site, page=$thispage,  Select of id=$id failed", __LINE__);
+    logInfo("tracker START2: id=$id, ip=$ip, site=$site, page=$thepage,  Select of id=$id failed", __LINE__);
     echo "Start ERROR: NO ID, failed id=$id, site=$site, page=$thepage";
     exit();
   }
@@ -558,7 +559,7 @@ if(($_POST['page'] ?? null) === 'timer') {
               [':id' => $id]
              )
       ) {
-    logInfo("tracker TIMER: No record for id=$id, site=$site, page=$thispage, time=$time", __LINE__);
+    logInfo("tracker TIMER: No record for id=$id, site=$site, page=$thepage, time=$time", __LINE__);
     echo "Timer ERROR: no tracker record";
     exit();
   }
@@ -570,7 +571,7 @@ if(($_POST['page'] ?? null) === 'timer') {
   $js2 = dechex($js);
 
   if(!empty($agent)) {
-    if($S->isBot($agent)) {
+    if(isBot($agent)) { // From helper-functions().
       $hexBotAsBits = dechex($S->botAsBits);
 
       echo "Timer ERROR: botAsBits=$hexBotAsBits. This is a BOT, $id, $ip, $site, $thepage";
@@ -605,7 +606,7 @@ difftime=timestampdiff(second, starttime, now()) where id=:id",
 // *****************************************************************************
 /**
  * GOAWAY is only used by the GET logic.
- * goaway($S, $msg, $myline=null, $type). If $type is true enter into badplayer.
+ * goaway($S, $msg, $myline=null, $type). 
  * GOAWAYNOW.
  * @param: $S SiteClass. The site class
  * @param: $msg string.  $msg should have a full header plus a message. That is it should have "tracker ...: other info.
@@ -646,6 +647,7 @@ function goaway(dbPdo $S, string $msg, ?int $myline=null, bool $type=false): voi
       
       logInfo("tracker no id: ip=$S->ip, site=$S->siteName, ".
               "page=$S->self, $errno, $errmsg, $S->agent, line=$myline");
+
     } else {
       // If this ID is not in the tracker table, add it with TRACKER_GOAWAY.
       // Here $S->ip etc are from the $mysitemap.
@@ -702,6 +704,8 @@ function goaway(dbPdo $S, string $msg, ?int $myline=null, bool $type=false): voi
     }
   }
 
+  $S->sqlBadInsert($id);
+  
   $version = TRACKER_VERSION;
 
   echo <<<EOF
