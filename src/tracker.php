@@ -69,26 +69,28 @@ if(($_GET['page'] ?? null) === "csstest") {
     // GOAWAYNOW
   }
 
-  $n= $S->sql("select ip, site, page, botAsBits, agent, referer, isJavaScript from $S->masterdb.tracker where id=:id",
+  $n = $S->sql("select ip, site, page, botAsBits, agent, referer, isJavaScript from $S->masterdb.tracker where id=:id",
               [':id' => $id]
              );
 
-  if($n > 0) {
-    [$ip, $site, $page, $botAsBits, $agent, $ref, $js] = $S->fetchrow('num');
-  } else {
+  if($n === 0) {
     goaway($S, "tracker $msg: id=$id, id_real={$_SERVER['REMOTE_ADDR']}", __LINE__, true);
     // GOAWAY
   }
 
+  [$ip, $site, $page, $botAsBits, $agent, $ref, $js] = $S->fetchrow('num');
+  
   $js |= TRACKER_CSS;
   $botAsBits |= BOTS_COUNTED;
-  
-  $S->sql("update $S->masterdb.tracker set isJavaScript=:js,
-          botAsBits=botAsBit|:botAsBits, referer=:ref, count=count+1 where id=:id",
+
+  $S->sql("update $S->masterdb.tracker set isJavaScript=:js, ".
+          "botAsBits=botAsBits|:botAsBits, ".
+          "referer=:ref, count=count+1 where id=:id",
           [
+           ':js' => $js,
            ':botAsBits' => $botAsBits,
-           ':referer' => $ref,
-           'id' => $id,
+           ':ref' => $ref,
+           ':id' => $id,
           ]
          );
 
@@ -110,11 +112,11 @@ if($type = ($_GET['page'] ?? null)) {
   $mysitemap = ($_GET['mysitemap'] ?? null);
 
   $errno = 0;
-  $errmsg = '*undefined*';
+  $errmsg = 'undefined';
   $error = null;
   
   if($id === 'NONE' && ($tmp = ($_GET['amp;id'] ?? null)) !== null) {
-    $error = "warming \$id=\$tmp: id=$tmp" .
+    $error = "WARMING NOT VALID (id=$tmp)" .
              ", ref=" . ($_SERVER['HTTP_REFERER'] ?? 'NONE') .
              ", method=" . ($_SERVER['REQUEST_METHOD'] ?? 'NONE');
 
@@ -129,44 +131,46 @@ if($type = ($_GET['page'] ?? null)) {
     $error = $error ? ", $error" : null; // Fix it up.
     
     if(is_numeric($id)) {
-      // Yes $id is a number
-      // See if I can get real info for $id?
-
       $n = $S->sql("select ip, page, site, agent, botAsBits, isJavaScript from $S->masterdb.tracker where id=:id",
                    [':id' => $id]
                   );
 
-      if($n > 0) {
-        [$ip, $page, $site, $agent, $botAsBits, $java] =
-          $S->fetchrow('num');
-
-        $botAsBits |= BOTS_NO_MYSITEMAP;
-        $java |= TRACKER_BOT;
-
-        $S->sql("UPDATE $S->masterdb.tracker ".
-                "SET botAsBits=:bits, isJavaScript=:java ".
-                "WHERE id=:id",
-                [
-                 ':bits' => $botAsBits,
-                 ':java' => $java,
-                 ':id' => $id,
-                ] 
-               );
-      } else {
-        // Has $error ", $error" or null.
+      if($n === 0) {
         goaway($S,
-               "tracker.php $msg: no matching id=$id{$error}",
+               "tracker.php $msg: NO MATCHING ID{$error}",
                __LINE__,
                false
               );
-
-        // GOAWAYNOW (exit)
       }
+    } else {
+      goaway($S,
+             "tracker.php $msg: INVALID ID, id=" . var_export($id, true) . $error,
+             __LINE__,
+             false
+            );
     }
+
+    // We now know that the SELECT returned a matching record.
+
+    [$ip, $page, $site, $agent, $botAsBits, $java] =
+      $S->fetchrow('num');
+
+    $botAsBits |= BOTS_NO_MYSITEMAP;
+    $java |= TRACKER_BOT;
+
+    $S->sql("UPDATE $S->masterdb.tracker ".
+            "SET botAsBits=:bits, isJavaScript=:java ".
+            "WHERE id=:id",
+            [
+             ':bits' => $botAsBits,
+             ':java' => $java,
+             ':id' => $id,
+            ] 
+           );
 
     // Has $error ", $error" or null.
     goaway($S, "tracker.php $msg: " .
-           "no mysitemap.json, method=" . ($_SERVER['REQUEST_METHOD'] ?? 'NONE') .
+           "NO mysitemap.json, method=" . ($_SERVER['REQUEST_METHOD'] ?? 'NONE') .
            ", script=" . ($_SERVER['SCRIPT_FILENAME'] ?? 'NONE') .
            ", uri=" . ($_SERVER['REQUEST_URI'] ?? 'NONE') .
            ", ip_real=" . ($_SERVER['REMOTE_ADDR'] ?? 'NONE') .
@@ -193,25 +197,30 @@ if($type = ($_GET['page'] ?? null)) {
   // This is from one of my domains so get the mysitemap.json informaton from the passed in
   // $mysitemap. We need to capture the output and put it into $tmp.
 
-  $tmp = file_get_contents($mysitemap);
+  $context = stream_context_create([
+                                    'http' => [
+                                               'follow_location' => 0,
+                                               'timeout' => 10
+    ]
+    ]);
+
+  $tmp = file_get_contents($mysitemap, false, $context);
 
   if($tmp === false) {
-    logInfo("tracker RuntimeException: Cannot read sitemap=$mysitemap", __LINE__);
-    throw new \RuntimeException("tracker.php: Cannot read sitemap: $mysitemap");
+    throw new \RuntimeException("tracker.php: Cannot read sitemap: $mysitemap, " . __LINE__);
   }
 
   $_site = json_decode(stripComments($tmp));
 
   if(json_last_error() !== JSON_ERROR_NONE) {
-    logInfo("tracker RuntimeException: Invalid JSON in $mysitemap, " . json_last_error_mag, __LINE__);
     throw new \RuntimeException("tracker.php: Invalid JSON in $mysitemap: " .
-                                json_last_error_msg()
+                                json_last_error_msg() .
+                                ", " . __LINE__
                                );
   }
 
   if(!is_object($_site)) {
-    logInfo("tracker UnexpectedValueException: Expected a JSON objectt in $mysitemap", __LINE__);
-    throw new \UnexpectedValueException("tracker.php: Expected a JSON object in $mysitemap");
+    throw new \UnexpectedValueException("tracker.php: Expected a JSON object in $mysitemap, " . __LINE__);
   }
 
   // *************************************************************************************************
@@ -252,15 +261,16 @@ if($type = ($_GET['page'] ?? null)) {
 
   // Get information from tracker.
 
-  if($S->sql("select site, ip, page, finger, isJavaScript, agent, botAsBits, difftime ".
-             "from $S->masterdb.tracker where id=:id",
-             [':id' => $id]
-            ))
-  {
-    [$site, $ip, $page, $finger, $js, $agent, $botAsBits, $difftime] = $S->fetchrow('num');
-  } else {
+  $n = $S->sql("select site, ip, page, finger, isJavaScript, agent, botAsBits, difftime ".
+               "from $S->masterdb.tracker where id=:id",
+               [':id' => $id]
+              );
+  
+  if($n === 0) {
     goaway($S, "TRACKER TEMP GET, NO RECORD: id=$id, ip_real='{$_SERVER['REMOTE_ADDR']}', type=$type", __LINE__, true);
   }
+
+  [$site, $ip, $page, $finger, $js, $agent, $botAsBits, $difftime] = $S->fetchrow('num');
 
   // I HAVE A VALID 'tracker' RECORD, with $id, $ip, $site, $page, $finger, $js, $agent,
   // $botAsBits, $difftime.
@@ -358,10 +368,14 @@ if($type = ($_GET['page'] ?? null)) {
   $imageType = mime_content_type($img);
 
   $imgFinal = file_get_contents($img);
-  
+
+  if($imgFinal === false) {
+    throw new \RuntimeException("tracker.php: Cannot read image: $img");
+  }
+
   header("Content-Type: $imageType");
-  
-  readfile($imgFinal);
+
+  echo $imgFinal;
   exit();
 }
 // END OF GET LOGIC
@@ -398,10 +412,7 @@ if(($_POST['page'] ?? null) === 'ajaxmsg') {
 // NOTE: all exits return to tracker.js with 'echo ...'.
 // ****************************************************************
 
-if(isset($_POST)) {
-  // Here $_POST['isMeFalse'] is a string '1'.
-  if($_POST['isMeFalse'] ?? null) $_site->isMeFalse = true;
-
+if(($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
   // This allow us to keep the tracker.php at bartonlp.com/otherpages with a
   // symlink to vendor/bartonlp/site-class/includes/tracker.php
   // There are two remote sites where I have to do a get_file_contentes(): HP-Envy and RPI.
@@ -409,14 +420,40 @@ if(isset($_POST)) {
 
   $mysite = $_POST['mysitemap'] ?? null;
 
-  unset($_site);
-
-  if(is_null($_site = json_decode(stripComments(file_get_contents($mysite))))) {
-    logInfo("tracker PRE-POST: \$_site is NULL, ip_real={$_SERVER['REMOTE_ADDR']}",__LINE__);
-    echo "ERROR: \$_site is NULL";
-    throw new \RuntimeException(__CLASS__ . " " . __LINE__ . ": ERROR \$_site is NULL");
+  if(!is_string($mysite) || trim($mysite) === '') {
+    http_response_code(400);
+    throw new \InvalidArgumentException("tracker PRE-POST: Missing mysitemap, ip_real=" .
+                                        ($_SERVER['REMOTE_ADDR'] ?? 'unknown') .
+                                        ", " . __LINE__
+                                       );
   }
-  
+
+  isMysitemapValid($mysite);
+
+  $context = stream_context_create([
+                                    'http' => [
+                                               'follow_location' => 0,
+                                               'timeout' => 10,
+                                              ],
+                                   ]
+                                  );
+  $tmp = file_get_contents($mysite, false, $context);
+
+  if($tmp === false) {
+    throw new \RuntimeException("tracker.php: Cannot read sitemap: $mysite, " . __LINE__);
+  }
+
+  $_site = json_decode(stripComments($tmp));
+
+  if(json_last_error() !== JSON_ERROR_NONE) {
+    throw new \RuntimeException("tracker.php: Invalid JSON in $mysite: " .
+                                json_last_error_msg() . ", " . __LINE__);
+  }
+
+  if(!is_object($_site)) {
+    throw new \UnexpectedValueException("tracker.php: Expected a JSON object in $mysite, " . __LINE__);
+  }
+
   $S = new dbPdo($_site);
   $S->checkPageVersion();
 
@@ -437,21 +474,21 @@ if(($_POST['page'] ?? null) === 'start') {
   $ref = $_POST['referer'] ?? null;
 
   if(!$id) {
-    logInfo("tracker START1 NO ID: site=$site, page=$thepage", __LINE__);
-    echo "Start ERROR: NO ID, site=$site, page=$thepage";
-    exit();
+    echo "Start ERROR: NO ID, site=$site, page=$thepage"; // Send to POST.
+    throw new \InvalidArgumentException("tracker START1 NO ID: site=$site, page=$thepage, ". __LINE__);
   }
 
-  if($S->sql("select hex(botAsBits), isJavaScript, agent from $S->masterdb.tracker where id=:id",
-             [':id' => $id]
-            )
-      ) {
-    [$hexBotAsBits, $js, $agent] = $S->fetchrow('num');
-  } else { 
-    logInfo("tracker START2: id=$id, ip=$ip, site=$site, page=$thepage,  Select of id=$id failed", __LINE__);
-    echo "Start ERROR: NO ID, failed id=$id, site=$site, page=$thepage";
-    exit();
+  $n = $S->sql("select hex(botAsBits), isJavaScript, agent from $S->masterdb.tracker where id=:id",
+               [':id' => $id]
+              );
+  if($n === 0) {
+    echo "Start ERROR: NO ID, failed id=$id, site=$site, page=$thepage"; // Send to POST
+    throw new \InvalidArgumentException("tracker START2: id=$id, ip=$ip, site=$site, page=$thepage, ".
+                                        "Select of id=$id failed, " . __LINE__
+                                       );
   }
+
+  [$hexBotAsBits, $js, $agent] = $S->fetchrow('num');
 
   $java = dechex($js);
   $js |= TRACKER_START; 
@@ -473,22 +510,23 @@ if(($_POST['page'] ?? null) === 'start') {
 
 if(($_POST['page'] ?? null) === 'load') {
   $id = $_POST['id'] ?? null;
-  $agent = $_POST['agent'] ?? null;
   $site = $_POST['site'] ?? null;
   $ip = $_POST['ip'] ?? null;
   $thepage = $_POST['thepage'] ?? null;
   
   if(!$id) {
-    logInfo("tracker LOAD NO ID: ip=$ip, site=$site, page=$thepage", __LINE__);
-    echo "Load ERROR: no id, exiting";
-    exit();
+    echo "Load ERROR: no id, exiting"; // Send to POST
+    throw new \InvalidArgumentException("tracker LOAD NO ID: ip=$ip, site=$site, page=$thepage, " . __LINE__);
   }
 
-  if($S->sql("select botAsBits, isJavaScript, agent from $S->masterdb.tracker where id=:id",
-             [':id' => $id]
-            )
-      ) {
-    [$botAsBits, $js, $agent] = $S->fetchrow('num');
+  $js = $botAsBits = null;
+
+  $n = $S->sql("select botAsBits, isJavaScript from $S->masterdb.tracker where id=:id",
+               [':id' => $id]
+              );
+  
+  if($n > 0) {
+    [$botAsBits, $js] = $S->fetchrow('num');
   }
 
   $java = dechex($js);
@@ -496,10 +534,9 @@ if(($_POST['page'] ?? null) === 'load') {
   $js2 = dechex($js);
   $hexBotAsBits = dechex($botAsBits);
   
-  // BLP 2023-03-25 - This should maybe be insert/update?
+  // This should maybe be insert/update?
   $botAsBits |= BOTS_COUNTED;
 
-  // BLP 2026-10-27 - change []
   $S->sql("update $S->masterdb.tracker ".
           "set botAsBits=botAsBits|:botAsBits, isJavaScript=isJavaScript|:js, count=count+1 ".
           "where id=:id",
@@ -514,29 +551,6 @@ if(($_POST['page'] ?? null) === 'load') {
   exit();
 }
 
-// ON EXIT FUNCTION
-// NOTE: There will be very few clients that do not support beacon. Only very old versions of
-// browsers and of course MS-Ie. Therefore these should not happen often.
-// I have not seen one in several months so I am removing this logic and replacing
-// it with an error message!
-// Tor does not support 'beacon' so Tor comes here.
-
-if(($_POST['page'] ?? null) === 'onexit') {
-  $id = $_POST['id'] ?? null;
-  $agent = $_POST['agent'] ?? null;
-  $site = $_POST['site'] ?? null;
-  $ip = $_POST['ip'] ?? null;
-  $thepage = $_POST['thepage'] ?? null;
-  $type = $_POST['type'] ?? null;
-
-  logInfo("tracker onexit: id=$id, ip=$ip, site=$site, page=$thepage, type=$type, OLD BROWSER or TUR, ".
-          "agent=$agent", __LINE__);
-
-  echo "onexit WARNING";
-  exit;
-}
-// END OF EXIT FUNCTIONS
-
 // 'timer' is an ajax call from tracker.js
 // TIMER. This runs while the page is up.
 
@@ -550,18 +564,18 @@ if(($_POST['page'] ?? null) === 'timer') {
   $time = $_POST['difftime'] ?? null; // number of seconds.
 
   if(!$id) {
-    logInfo("tracker TIMER_NOID: ip=$ip,site=$site, difftime=$time", __LINE__);
-    echo "Timer ERROR: no id, exiting";
-    exit();
+    echo "Timer ERROR: no id, exiting"; // Send to POST.
+    throw new \InvalidArgumentException("tracker TIMER_NOID: ip=$ip,site=$site, difftime=$time, " . __LINE__);
   }
 
-  if(!$S->sql("select botAsBits, isJavaScript, finger, agent, difftime from $S->masterdb.tracker where id=:id",
-              [':id' => $id]
-             )
-      ) {
-    logInfo("tracker TIMER: No record for id=$id, site=$site, page=$thepage, time=$time", __LINE__);
+  $n = $S->sql("select botAsBits, isJavaScript, finger, agent, difftime from $S->masterdb.tracker where id=:id",
+               [':id' => $id]
+              );
+  if($n === 0) {
     echo "Timer ERROR: no tracker record";
-    exit();
+    throw new \InvalidArgumentException("tracker TIMER: No record for id=$id, site=$site, ".
+                                         "page=$thepage, time=$time, " . __LINE__
+                                        );
   }
 
   [$botAsBits, $js, $finger, $agent, $difftime] = $S->fetchrow('num');
@@ -574,21 +588,23 @@ if(($_POST['page'] ?? null) === 'timer') {
     if(isBot($agent)) { // From helper-functions().
       $hexBotAsBits = dechex($S->botAsBits);
 
-      echo "Timer ERROR: botAsBits=$hexBotAsBits. This is a BOT, $id, $ip, $site, $thepage";
-      exit(); // If this is a bot don't bother
+      echo "Timer ERROR: botAsBits=$hexBotAsBits. This is a BOT, $id, $ip, $site, $thepage"; // Send POST.
     }
   } else {
-    logInfo("tracker TIMER_EMPTY_AGENT: id=$id, ip=$ip, site=$site, page=$thepage, time=$time, difftime=$difftime, ".
-            "java=$js2, botAsBits=$hexBotAsBits", __LINE__);
-    echo "Timer ERROR: no agent";
-    exit();
+    // If we no agent.
+    echo "Timer ERROR: no agent"; // Send POST.
+    throw new \InvalidArgumentException("tracker TIMER_EMPTY_AGENT: id=$id, ip=$ip, site=$site, ".
+                                         "page=$thepage, time=$time, difftime=$difftime, ".
+                                         "java=$js2, botAsBits=$hexBotAsBits, " . __LINE__
+                                        );
   }
-
+  
   $botAsBits = BOTS_COUNTED | ($difftime ? BOTS_HAS_DIFFTIME : 0);
 
-  // BLP 2026-10-27 - change []
-  $S->sql("update $S->masterdb.tracker set botAsBits=botAsBits|:botAsBits, count=count+1, isJavaScript=:js, endtime=now(),
-difftime=timestampdiff(second, starttime, now()) where id=:id",
+  $S->sql("update $S->masterdb.tracker ".
+          "set botAsBits=botAsBits|:botAsBits, ".
+          "count=count+1, isJavaScript=:js, endtime=now(), ".
+          "difftime=timestampdiff(second, starttime, now()) where id=:id",
           [
            ':botAsBits' => $botAsBits,
            ':js' => $js,
@@ -622,7 +638,8 @@ function goaway(dbPdo $S, string $msg, ?int $myline=null, bool $type=false): voi
 
   $errno = 0;
   $errmsg = '';
-
+  $id = $_GET['id'] ?? null;
+  
   // Here not true can be false or undefined.
   
   if($type !== true) {
@@ -639,8 +656,6 @@ function goaway(dbPdo $S, string $msg, ?int $myline=null, bool $type=false): voi
   } else {
     // Here we have a valid mysitemap.json from the caller via $mysitemap.
     
-    $id = $_GET['id'] ?? null;
-        
     if(!is_numeric($id)) {
       $errno = "-103";  
       $errmsg = "GOAWAY: NO ID, $msg";

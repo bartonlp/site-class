@@ -55,9 +55,9 @@ insert into $S->masterdb.interaction (id, ip, site, page, event, time, created)
 values('$id', '$ip', '$site', '$page', '$event', '$ts', now())
 on duplicate key update event=concat_ws(',', event, '$event'), count=count+1");
 
-    $_site->nojquery = true;
+    //$_site->nojquery = true;
 
-    $db = Database::create($_site);
+    //$db = Database::create($_site);
     
     $S->sql("update $S->masterdb.tracker set botAsBits=botAsBits|". BOTS_HAS_INTERACTION . ", count=count+1 where id=$id");
   }

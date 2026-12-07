@@ -9,6 +9,19 @@ class dbTables {
   private $db = null;
 
   /**
+   * Escape Html
+   * A small helper.
+   *
+   */
+  private static function escapeHtml($value): string {
+    return htmlspecialchars(
+                            (string)($value ?? ''),
+                            ENT_QUOTES | ENT_SUBSTITUTE,
+                            'UTF-8'
+                           );
+  }
+
+  /**
    * @param class $db. Can be either SiteClass, Database or dbPdo class.
    */
   
@@ -33,10 +46,10 @@ class dbTables {
    * The &$row is a side effect of the callback and becomes the new $row.
    **/
 
-  public function getrows($query, $callback = null):string|null {
+  public function getrows($query, $callback = null, array $params=[]):string|null {
     $rows = null;
 
-    $num = $this->db->sql($query);
+    $num = $this->db->sql($query, $params);
 
     // If no date return null
     
@@ -54,7 +67,7 @@ class dbTables {
       foreach($row as $v) {
         // $v is the row item surround it with <td>...</td>
         
-        $tmp .= "<td>$v</td>";
+        $tmp .= "<td>" . self::escapeHtml($v) . "</td>";
       }
       // Do the call back if not null. The function gets $tmp as a referrence.
       
@@ -85,15 +98,15 @@ class dbTables {
    *   The first three are numeric and the last two are associative arrays.
    *   `{the row string}, {the num-rows}, {the statement}, {'rows'=>$rows}, {'aliases'=>$aliases}`
    */
-  public function makerows(string $query, array $extra=[]): array|false {
-    $num = $this->db->sql($query);
+  public function makerows(string $query, array $extra=[], array $params=[]): array|false {
+    $num = $this->db->sql($query, $params);
     if(!$num) return false;
 
     $result = $this->db->getResult();
 
     $rowdesc = $extra['rowdesc'] ?? "<tr>";
     $prefix = $extra['prefix'] ?? '';
-    $callback = $extra['callback'];
+    $callback = $extra['callback'] ?? null;
 
     $rows = "";
     $firstTime = true;
@@ -102,6 +115,8 @@ class dbTables {
     while($row = $this->db->fetchrow($result, 'assoc')) {
       // Build <td> cells from updated $row
       $cells = [];
+      $newRow = [];
+      
       foreach($row as $alias=>$val) {
         if($firstTime) {
           $aliases[] = $alias;
@@ -109,8 +124,10 @@ class dbTables {
 
         $newRowKey = $aliasClass = str_replace(" ", '_', $alias); // Sanitize spaces
         
-        $class = $prefix . $aliasClass;
-        $cells[$aliasClass] = "<td class='$class'>$val</td>";
+        $class = self::escapeHtml($prefix . $aliasClass);
+        $value = self::escapeHtml($val);
+
+        $cells[$aliasClass] = "<td class='$class'>$value</td>";
 
         $newRow[$newRowKey] = $val;
       }
@@ -156,8 +173,8 @@ class dbTables {
    *       rows=>{row string}, result=>{result}, num=>{number of rows}, header=>{header})
    *     else a string with the rows, i.e. `<tr><td>...</td>...</tr>`.
    */
-  public function makeresultrows(string $query, array $extra=[]): array|false {
-    $num = $this->db->sql($query);
+  public function makeresultrows(string $query, array $extra=[], array $params=[]): array|false {
+    $num = $this->db->sql($query, $params);
 
     if(!$num) return false;
 
@@ -165,66 +182,60 @@ class dbTables {
 
     $rowdesc = $extra['rowdesc'] ?? "<tr>";
     $prefix = $extra['prefix'] ?? '';
-    $callback = $extra['callback']; // If these are null the $callback is null.
-    $callback2 = $extra['callback2'];
+    $callback = $extra['callback'] ?? null;
+    $callback2 = $extra['callback2'] ?? null;
 
     $rows = "";
     $firstTime = true;
+    $aliases = [];
 
     while($row = $this->db->fetchrow($result, 'assoc')) {
       $cells = '';
 
-      // Take the row apart
-      
-      foreach(array_keys($row) as $alias) {
-        // For the first row we get the row keys, the names of the fields.
+      // Save the original aliases for the table header.
 
-        if($firstTime) {
-          $aliases[] = $alias; // This array is used by maketable for the header.
-        }
-
-        $alias = preg_replace("~ ~", '-', $alias);
-        $cells .= "<td class='{$prefix}$alias'>*</td>";
-
-        if(is_callable($callback)) {
-          // NULL added for backward compatability.
-          // In new logic I will only have &$row but older logic expected `&$row, &$desc`.
-        
-          $dummy = ''; // Just a dummy.
-          $callback($row, $dummy);
-        }
-
-        $desc = preg_replace_callback("~<(td|th) class='(.*?)'>\*</(td|th)>~",
-                                      function($m) use ($row, $prefix) {
-          $class = $m[2];
-          $key = str_starts_with($class, $prefix) ? substr($class, strlen($prefix)) : $class;
-          return "<{$m[1]} class='{$m[2]}'>{$row[$key]}</{$m[3]}>";
-        }, $cells);
+      if($firstTime) {
+        $aliases = array_keys($row);
+        $firstTime = false;
       }
 
-      $desc = "{$rowdesc}$desc</tr>";
-      
-      $firstTime = false;
+      // Call the callback once per row.
+
+      if(is_callable($callback)) {
+        $dummy = '';
+        $callback($row, $dummy);
+      }
+
+      // Build the table cells.
+
+      foreach($aliases as $alias) {
+        $class = str_replace(' ', '-', $alias);
+        $class = self::escapeHtml($prefix . $class);
+        $value = self::escapeHtml($row[$alias] ?? '');
+
+        $cells .= "<td class='$class'>$value</td>";
+      }
+
+      $desc = "{$rowdesc}$cells</tr>";
+
+      // Allow the second callback to modify the HTML.
 
       if(is_callable($callback2)) {
-        // The receiving program expects a reference &$desc and a value for $row if needed.
-        // Sometime the receiver will just have the &$desc reference with no $row.
-        
-        $callback2($desc, $row); 
+        $callback2($desc, $row);
       }
 
       $rows .= "$desc\n";
     }
 
     return [
-            $rows, // numeric key = 0. The rest are 'assoc' keys.
+            $rows,
             'rows' => $rows,
             'result' => $result,
             'num' => $num,
-            'aliases' => $aliases, // This is for the header in maketable().
+            'aliases' => $aliases,
            ];
-  }
-  
+  }  
+
   // I think I should have two arrays, 'attr' and 'features'.
   // I should add hdrdesc.
   /**
@@ -246,12 +257,12 @@ class dbTables {
    *   or false.
    *   The first three items are numeric the rest are associative.
    */
-  public function maketable(string $query, array $extra=[], bool $useNew=false): array|false {
+  public function maketable(string $query, array $extra=[], bool $useNew=false, array $params=[]): array|false {
     $attr = $extra['attr'] ?? [];
     $attrString = '';
     
     foreach($attr as $k => $v) {
-      $attrString .= " $k='" . htmlspecialchars($v, ENT_QUOTES) . "'";
+      $attrString .= " $k='" . self::escapeHtml($v) . "'";
     }
     
     $rawHeader = "<table$attrString>
@@ -271,11 +282,11 @@ class dbTables {
     if($useNew) {
       // Do the new logic
       
-      $result = $this->makerows($query, $options);
+      $result = $this->makerows($query, $options, $params);
     } else {
       // Do the old legacy logic
       
-      $result = $this->makeresultrows($query, $options);
+      $result = $this->makeresultrows($query, $options, $params);
     }
                
     if(!$result) return false;
@@ -287,10 +298,11 @@ class dbTables {
     $hdrdelim = $extra['hdrdelim'] ?? ['<th>', '</th>'];
     
     foreach($result['aliases'] as $alias) {
+      $alias = self::escapeHtml($alias);
       $ths .= "{$hdrdelim[0]}$alias{$hdrdelim[1]}";
     }
     
-    $header = str_replace("%{$hdrdelim[0]}*{$hdrdelim[1]}%", $ths, $rawHeader);
+    $header = str_replace("%<th>*</th>%", $ths, $rawHeader);
 
     // The passed in $extra['footer'] can be a string or a function (closure) or nothing.
 
@@ -301,12 +313,13 @@ class dbTables {
       $ftr = '';
     }
 
-    $table = "{$header}
+    $table =<<<EOF
+{$header}
 <tbody>
-{$result['rows']}{$ftr}</tbody>
-</table>
-";
-
+{$result['rows']}</tbody>
+{$ftr}</table>
+EOF;
+    
     return [
             $table, // The first three are numeric keys (0, 1, 2). The rest are 'assoc' keys.
             $result['result'] ?? null,

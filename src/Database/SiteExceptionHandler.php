@@ -19,8 +19,8 @@ class SiteExceptionHandler {
     self::$siteObject = $site;
   }
 
-  public static function setCspNonce(string $nonce): void {
-    self::$cspNonce = $nonce;
+  public static function setCspNonce(string $cspNonce): void {
+    self::$cspNonce = $cspNonce;
   }
   
   /**
@@ -45,10 +45,41 @@ class SiteExceptionHandler {
   public static function shutdownHandler(): void {
     $error = error_get_last();
 
-    if($error && $error['type'] === E_ERROR) {
-      // Handle fatal error gracefully
+    $fatalTypes = [
+                   E_ERROR,
+                   E_PARSE,
+                   E_CORE_ERROR,
+                   E_COMPILE_ERROR,
+                   E_USER_ERROR,
+                   E_RECOVERABLE_ERROR
+                  ];
 
+    if($error && in_array($error['type'], $fatalTypes, true)) {      // Handle fatal error gracefully
       error_log("shutdownHandler FATAL:  msg={$error['message']}, file={$error['file']} ,line={$error['line']}");
+
+      // Forward fatal errors to the central logging server.
+
+      if(!is_file('/home/barton/php-logs/CENTRAL_SERVER')) {
+        try {
+          if(!sendCentralLog('error',
+                             $error['message'],
+                             $error['file'],
+                             $error['line'])) {
+            error_log("CENTRAL FATAL ERROR DELIVERY FAILED");
+          }
+        } catch(\Throwable $e) {
+          error_log("CENTRAL FATAL ERROR DELIVERY FAILED: " .
+                    $e->getMessage());
+        }
+      }
+
+      if(ErrorClass::getNoOutput() === true) {
+        if(PHP_SAPI !== 'cli' && !headers_sent()) {
+          http_response_code(500);
+        }
+
+        return;
+      }
 
       if(php_sapi_name() === 'cli') {
         // Terminal output
@@ -57,12 +88,37 @@ class SiteExceptionHandler {
         // Browser output
         if(!headers_sent()) {
           http_response_code(500);
-          header('Content-Type: text/html; charset=utf-8');
+
+          if(ErrorClass::getNoHtml() === true) {
+            header('Content-Type: text/plain; charset=utf-8');
+          } else {
+            header('Content-Type: text/html; charset=utf-8');
+          }
         }
 
-        if(ErrorClass::getNoHtml() === true) {
+        if(ErrorClass::getDevelopment() !== true) {
+          echo "An internal server error has occurred. Please try again later.";
+        } elseif(ErrorClass::getNoHtml() === true) {
           echo "FATAL ERROR: {$error['message']} in {$error['file']} on line {$error['line']}";
         } else {
+          $nonce = htmlspecialchars(
+                                    self::$cspNonce,
+                                    ENT_QUOTES | ENT_SUBSTITUTE,
+                                    'UTF-8'
+                                   );
+
+          $safeMessage = htmlspecialchars(
+                                          $error['message'],
+                                          ENT_QUOTES | ENT_SUBSTITUTE,
+                                          'UTF-8'
+                                         );
+
+          $safeFile = htmlspecialchars(
+                                       $error['file'],
+                                       ENT_QUOTES | ENT_SUBSTITUTE,
+                                       'UTF-8'
+                                      );
+         
           echo <<<EOF
 <style nonce='$nonce'>
 #fatal-error {
@@ -77,7 +133,7 @@ class SiteExceptionHandler {
 </style>
 <div id='fatal-error'>
 <h1 class='red'>Fatal Error</h1>
-<p>{$error['message']}<br>in {$error['file']} on line {$error['line']}</p>
+<p>$safeMessage<br>in $safeFile on line {$error['line']}</p>
 </div>
 EOF;
         }
@@ -91,8 +147,12 @@ EOF;
    * @return: void
    */
   public static function my_exceptionhandler(\Throwable $e): void {
-    if (php_sapi_name() !== 'cli' && ob_get_level() > 0) {
-      ob_clean();
+    if(PHP_SAPI !== 'cli' && ob_get_level() > 0) {
+      $status = ob_get_status();
+
+      if($status['flags'] & PHP_OUTPUT_HANDLER_CLEANABLE) {
+        ob_clean();
+      }
     }
 
     $errorType = $e instanceof \Error
@@ -103,7 +163,7 @@ EOF;
 
     $last = $param = null;
 
-    if(ErrorClass::getNoLastQuery() !== true && class_exists('dbPdo', false)) {
+    if(ErrorClass::getNoLastQuery() !== true && class_exists(dbPdo::class, false)) {
       $last  = dbPdo::$lastQuery ?? null;
       $param = dbPdo::$lastParam ?? null;
     }
@@ -114,18 +174,29 @@ EOF;
 
     if(ErrorClass::getNoErrorId() !== true) {
       if(function_exists('ErrorGetId')) {
-        $userId = "User: " . \ErrorGetId();
+        try {
+          $id = \ErrorGetId();
+
+          if(is_string($id) && trim($id) !== '') {
+            $userId = "User: " . $id;
+          }
+        } catch(\Throwable $idEx) {
+          error_log("Exception.class: ErrorGetId failed: " .
+                    $idEx->getMessage());
+        }
       }
 
       if(!$userId) {
         // This is the same default userId that ErrorGetId() would return
 
-        $ip    = $_SERVER['REMOTE_ADDR']    ?? 'unknown';
+        $ip    = $_SERVER['REMOTE_ADDR'] ?? 'unknown';
         $agent = $_SERVER['HTTP_USER_AGENT'] ?? 'unknown';
 
         $userId = "ip=$ip, agent=$agent";
       }
     }
+
+    $stackTrace = '';
 
     if(ErrorClass::getNoBackTrace() !== true) {
       $stackTrace = self::formatStackTrace($e);
@@ -157,28 +228,52 @@ EOF;
     
     $err = preg_replace("~\\n~", ", ", $error);
     
+    // Log the raw error info.
+    // This error_log should always stay in!! *****************
+    $computer = gethostname() ?: 'unknown';
+    $site = $_SERVER['HTTP_HOST'] ?? 'CLI';
+    $ip = $_SERVER['REMOTE_ADDR'] ?? 'CLI';
+    $xip = $_SERVER['SERVER_ADDR'] ?? 'CLI';
+    $page = $_SERVER['REQUEST_URI'] ?? 'CLI';
+
+    error_log(
+              "[ERROR] [$computer] [$site] " .
+              "ip=$ip, xip=$xip, page=$page, " .
+              "Exception.class $errorType: $err"
+             );
+    // ********************************************************
+
+    // Forward the exception to the central server.
+
+    try {
+      self::forwardException($e);
+    } catch(\Throwable $forwardEx) {
+      error_log("CENTRAL ERROR DELIVERY FAILED: " .
+                $forwardEx->getMessage());
+    }
+
     // Should we send an email?
 
     if(ErrorClass::getNoEmail() !== true) {
-      $s = $GLOBALS["_site"];
-      error_log("SENDGRID");
-      $email = new Mail();
-
-      $email->setFrom("ErrorMessage@bartonphillips.com");
-      $email->setSubject($errorType);
-      $email->addTo($s->EMAILADDRESS);
-
-      // Plain text version.
-      $email->addContent("text/plain", $error);
-
-      // HTML version.
-      $html = nl2br(
-                    htmlspecialchars($error, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8')
-                   );
-
-      $email->addContent("text/html", $html);
-
       try {
+        $s = $GLOBALS["_site"];
+        error_log("SENDGRID");
+        $email = new Mail();
+
+        $email->setFrom("ErrorMessage@bartonphillips.com");
+        $email->setSubject($errorType);
+        $email->addTo($s->EMAILADDRESS);
+
+        // Plain text version.
+        $email->addContent("text/plain", $error);
+
+        // HTML version.
+        $html = nl2br(
+                      htmlspecialchars($error, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8')
+                     );
+
+        $email->addContent("text/html", $html);
+
         $apiKey = require "/home/barton/PASSWORDS/sendgrid-api-key";
         $sendgrid = new \SendGrid($apiKey);
 
@@ -186,23 +281,29 @@ EOF;
 
         // Add $resp and use it below. I had in error_log $response->statusCode()
         // instead of response and that caused an error.
-      
+
         if(($resp = $response->statusCode()) > 299) {
-          error_log("Exception.class: sendgrid error, $resp, response header: " . print_r($response->headers()));
+          error_log("Exception.class: sendgrid error, $resp, response header: " . print_r($response->headers(), true));
         }
       } catch(\Throwable $mailEx) {
         error_log("Exception.class: email send failed: " . $mailEx->getMessage());
       }
     }
 
-    // Log the raw error info.
-    // This error_log should always stay in!! *****************
-    error_log("Exception.class $errorType: $err");
-    // ********************************************************
+    // Record the exception in barton.bad, if SiteClass is available.
 
-    // Add forwardException
-    self::forwardException($e);
-    
+    if(self::$siteObject !== null) {
+      try {
+        self::$siteObject->sqlBadInsert(reason: substr($e->getMessage(), 0, 255));
+      } catch(\Throwable $badEx) {
+        error_log(
+                  "Exception.class: sqlBadInsert failed: " .
+                  $badEx->getMessage() .
+                  ", ". __LINE__
+                 );
+      }
+    }
+
     // Are we in development mode?
     $nonce = htmlspecialchars(
                               self::$cspNonce,
@@ -222,6 +323,11 @@ EOF;
       $displayError = "$errorType: $err"; // No HTML means /n only
     } else {
       // Yes send full HTML
+      $safeError = htmlspecialchars(
+                                    $error,
+                                    ENT_QUOTES | ENT_SUBSTITUTE,
+                                    'UTF-8'
+                                   );
       $displayError = <<<EOF
 <style nonce='$nonce'>
 body { font-family: system-ui, sans-serif; }        
@@ -251,10 +357,14 @@ body { font-family: system-ui, sans-serif; }
 <div class="error_message">
 <h1>$errorType</h1>
 <pre>
-$error
+$safeError
 </pre>
 </div>
 EOF;
+    }
+
+    if(PHP_SAPI !== 'cli' && !headers_sent()) {
+      http_response_code(500);
     }
 
     // Should we output this message to the screen?
@@ -264,8 +374,15 @@ EOF;
       
       //************************
       // Don't remove this echo
-      if(php_sapi_name() === 'cli') {
-        $displayError = $err; // without all the html
+      if(PHP_SAPI === 'cli') {
+        $displayError = $err;
+      } elseif(!headers_sent()) {
+        if(ErrorClass::getDevelopment() === true &&
+           ErrorClass::getNoHtml() === true) {
+          header('Content-Type: text/plain; charset=utf-8');
+        } else {
+          header('Content-Type: text/html; charset=utf-8');
+        }
       }
       echo $displayError; // on CLI this outputs to the console, on apache it goes to the client screen.
       //***********************
@@ -278,26 +395,24 @@ EOF;
    *
    */
   public static function forwardException(\Throwable $e): void {
+    $stackTrace = '';
+
+    if(ErrorClass::getNoBackTrace() !== true) {
+      $stackTrace = "\nStack trace:\n" . $e->getTraceAsString();
+    }
+
     $message = sprintf(
-                       "Uncaught %s: %s in %s:%d\nStack trace:\n%s",
+                       "Uncaught %s: %s in %s:%d%s",
                        get_class($e),
                        $e->getMessage(),
                        $e->getFile(),
                        $e->getLine(),
-                       $e->getTraceAsString()
+                       $stackTrace
                       );
-    // DigitalOcean: write the exception locally with context.
-    if(is_file('/home/barton/php-logs/CENTRAL_SERVER')) {
-      $computer = gethostname() ?: 'unknown';
-      $site = $_SERVER['HTTP_HOST'] ?? 'CLI';
-      $ip = $_SERVER['REMOTE_ADDR'] ?? 'CLI';
-      $xip = $_SERVER['SERVER_ADDR'] ?? 'CLI';
-      $page = $_SERVER['REQUEST_URI'] ?? 'CLI';
 
-      error_log(
-                "[ERROR] [$computer] [$site] " .
-                "ip=$ip, xip=$xip, page=$page, $message"
-               );
+    // DigitalOcean: the exception has already been logged locally.
+
+    if(is_file('/home/barton/php-logs/CENTRAL_SERVER')) {
       return;
     }
 
@@ -333,7 +448,7 @@ EOF;
           } elseif(is_array($arg)) {
             $argsList[] = 'Array(' . count($arg) . ')';
           } elseif(is_string($arg)) {
-            $argsList[] = "'" . (strlen($arg) > 20 ? substr($arg, 0, 17) . '...' : $arg) . "'";
+            $argsList[] = 'String(' . strlen($arg) . ')';
           } elseif(is_null($arg)) {
             $argsList[] = 'NULL';
           } elseif(is_bool($arg)) {

@@ -3,8 +3,6 @@
 // PHP must change when the GitHub Release version changes.
 // Note that the constructor calls the Database constructor which in turn call the
 // dbPdo constructor which does all of the heavy lifting.
-// BLP 2026-08-04 - using the hppts://bartonphillips.com/includes/*.html. Uses function
-// renderHtmlTemplate(...).
 
 namespace bartonlp\SiteClass;
 use bartonlp\SiteClass\Database\Database;
@@ -13,7 +11,7 @@ use bartonlp\SiteClass\Database\Database;
  * @file SiteClass.class.php
  * @package SiteClass
  */
-define("SITE_CLASS_VERSION", "7.2.0"); // BLP 2026-10-08 - 
+define("SITE_CLASS_VERSION", "7.3.0"); 
 
 // One class for all my sites
 /**
@@ -560,7 +558,6 @@ EOF;
     $f->inlineScript = $this->b_inlineScript ? "<script nonce='$this->cspNonce'>\n$this->b_inlineScript\n</script>" : null;
 
     // Need to check each one of the scripts to see if it needs a cacheBuster.
-    // BLP 2026-09-03 - same as preceding.
     
     $f->script = $this->b_script ??= null;
     $f->extra = $this->b_extra ??= null;
@@ -588,8 +585,8 @@ EOF;
       $geo = "<script nonce=$this->cspNonce src='$geo'></script>";
     }
 
-    // BLP 2025-02-21 - $counterWigget, $lastmod and $geo are still available to old footer
-    // includes files. $b now is used in bartonphillips.com/includes/footer.i.php.
+    // $counterWigget, $lastmod and $geo are still available to old footer
+    // includes files.
     $f->counterWigget = $counterWigget;
     $f->lastmod = $lastmod;
     $f->geo = $geo;
@@ -613,8 +610,10 @@ EOF;
             $pageFooterText = "$p";
           } else {
             throw new \InvalidArgumentException(
-                                                __CLASS__ . " " . __LINE__ .
-                                                ": $this->siteName, getPageFooter() footerFile '$this->footerFile' returned 1"
+                                                __CLASS__ .
+                                                ": $this->siteName, getPageFooter() footerFile ".
+                                                "'$this->footerFile' returned 1, ".
+                                                 __LINE__
                                                );
           }
         }

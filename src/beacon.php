@@ -2,7 +2,7 @@
 // Beacon from tracker.js
 // The only table is 'tracker'.
 
-define("BEACON_VERSION", "7.3.0"); 
+define("BEACON_VERSION", "7.3.1"); 
 
 $DEBUG_HERE = false;
 $DEBUG_ISABOT = false;
@@ -52,23 +52,25 @@ if(!is_numeric($id)) {
   }
   
   $ip_real = $_SERVER['REMOTE_ADDR'];
-  
-  logInfo("beacon GO_AWAY NO_ID: ip_real=$ip_real, ip=$ip, site=$site, page=$thepage, ".
-          "type=$type, state=$state, prevstate=$prevState, agent=$agent", __LINE__);
 
-  $S->sqlBadInsert();
-  exit();
+  throw new \RuntimeException("beacon GO_AWAY NO_ID: ip_real=$ip_real, ip=$ip, site=$site, page=$thepage, ".
+                              "type=$type, state=$state, prevstate=$prevState, agent=$agent, ". __LINE__);
 }
 
 // Now get botAsBits and isJavaScrip etc. from the tracker table.
 
 $botAsBits = null;
 
-if($S->sql("select botAsBits, isJavaScript, difftime, finger from $S->masterdb.tracker where id=$id")) {
-  [$botAsBits, $js, $difftime, $finger] = $S->fetchrow('num'); 
-} else {
-  logInfo("beacon: NO record for $id, botAsBits=$botAsBits, js=$js, difftime=$difftime, finger=$finger", __LINE__);
+$n = $S->sql("select botAsBits, isJavaScript, difftime, finger from $S->masterdb.tracker where id=:id",
+             [':id' => $id]
+            );
+
+if($n === 0) {
+  throw new \PDOException("beacon: NO record (id=$id), botAsBits=$botAsBits, ".
+                          "js=$js, difftime=$difftime, finger=$finger, ". __LINE__);
 }
+
+[$botAsBits, $js, $difftime, $finger] = $S->fetchrow('num'); 
 
 // $type is the same as $msg except UPERCASE.
 
@@ -86,12 +88,9 @@ switch($type) {
     $botAsBits |= BOTS_VISIBILITYCHANGE;
     break;
   default:
-    logInfo("beacon Error: id=$id, ip=$ip, state=$site, page=$thepage, SWITCH_ERROR_{$type}, ".
-            "botAsBits=$botAsBits, java=$js, ".
-            "-- \$S->ip=$S->ip", __LINE__);
-
-    $S->sqlBadInsert($id);
-    exit();
+    throw new \InvalidArgumentException("beacon Error: id=$id, ip=$ip, state=$site, page=$thepage, SWITCH_ERROR_{$type}, ".
+                                        "botAsBits=$botAsBits, java=$js, ".
+                                        "-- \$S->ip=$S->ip, ". __LINE__);
 }
 
 $jsin = $js;
@@ -132,7 +131,13 @@ if($agent && isBot($agent) && ($botAsBits & BOTS_HAS_DIFFTIME) === 0) {
   $botAsBits |= BOTS_BOT;
 }
 
-$S->sql("
-update $S->masterdb.tracker set botAsBits=botAsBits|$botAsBits, endtime=now(), count=count+1,
-difftime=timestampdiff(second, starttime, now()),
-isJavaScript='$js' where id=$id");
+$S->sql("update $S->masterdb.tracker set botAsBits=botAsBits|:botAsBits, endtime=now(), count=count+1, ".
+        "difftime=timestampdiff(second, starttime, now()), ".
+        "isJavaScript=:js where id=:id",
+        [
+         ':botAsBits' => $botAsBits,
+         ':js'        => $js,
+         ':id'        => $id,
+        ]
+       );
+

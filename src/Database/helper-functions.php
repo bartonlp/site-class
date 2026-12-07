@@ -25,20 +25,26 @@ if(!function_exists("getVersion")) {
  */
 function vardump() {
   $args = func_get_args();
-  $v = '';
   $msg = '';
-  
+
   if(count($args) > 1 && is_string($args[0])) {
     $msg = array_shift($args);
-    //$msg = "<b>$msg:</b>\n";
   }
-  for($i=0; $i < count($args); ++$i) {
-    $v .= print_r($args[$i], true);
-  }
+
+  $oldHtmlErrors = ini_get('html_errors');
+  ini_set('html_errors', '0');
+
+  ob_start();
+  var_dump(...$args);
+  $v = ob_get_clean();
+
+  ini_set('html_errors', $oldHtmlErrors);
+
   if(PHP_SAPI === 'cli') {
     echo "$msg:\n$v\n";
   } else {
-    echo "<pre class='vardump'><b>$msg:</b><br>" . escapeltgt($v) . "</pre>";
+    echo "<pre class='vardump'><b>" . escapeltgt($msg) .
+         ":</b><br>" . escapeltgt($v) . "</pre>";
   }
 }
 
@@ -52,17 +58,17 @@ function vardumpNoEscape() {
   
   if(count($args) > 1 && is_string($args[0])) {
     $msg = array_shift($args);
-    $msg = "$msg:\n";
   }
-  for($i=0; $i < count($args); ++$i) {
-    $v .= print_r($args[$i], true);
-  }
-  echo "$msg$v\n";
+  ob_start();
+  var_dump(...$args);
+  $v = ob_get_clean();
+
+  echo "$msg:\n$v\n";
 }
 
 /**
- * BLP 2023-10-04 - varexport makes value readable
- * BLP 2024-05-24 -
+ * varexport makes value readable
+ * 
  */
 function varexport() {
   $args = func_get_args();
@@ -118,40 +124,35 @@ function stripComments($x) {
 /**
  * Put a line with escaping
  */
-if(!function_exists('put')) {
-  function put($msg) {
-    $msg = escapeltgt($msg);
-    echo "<pre>$msg</pre>\n";
-  }
+function put($msg) {
+  $msg = escapeltgt($msg);
+  echo "<pre>$msg</pre>\n";
 }
 
 /**
  * Put a line with no escaping
  */
-if(!function_exists('putNoEscape')) {
-  function putNoEscape($msg) {
-    echo "<pre>$msg</pre>";
-  }
+function putNoEscape($msg) {
+  echo "<pre>$msg</pre>";
 }
 
 /**
- * BLP 2023-03-03 - 
  * stripSlashesDeep
  * recursively do stripslahes() on an array or string.
  * @param array|string $value either a string or an array of strings/arrays ...
  * @return original $value stripped clean of slashes.
  */
-if(!function_exists('stripSlashesDeep')) {
+//if(!function_exists('stripSlashesDeep')) {
   function stripSlashesDeep($value) {
     $value = is_array($value) ? array_map('stripSlashesDeep', $value) : stripslashes($value); 
     return $value;
   }
-}
+//}
 
 /**
  * This does a deep conversion from an object to an array
  */
-if(!function_exists('objectToArrayDeep')) {
+//if(!function_exists('objectToArrayDeep')) {
   function objectToArrayDeep($obj) {
     if(is_object($obj)) {
       $obj = (array) $obj;
@@ -166,7 +167,7 @@ if(!function_exists('objectToArrayDeep')) {
     }
     return $new;       
   }
-}
+//}
 
 /**
  * This does a deep conversion from an array to an object
@@ -733,7 +734,7 @@ function logInfo(string $info, int $line=null): void {
 }
 
 /**
- * Send Centreal Log
+ * Send Central Log
  */
 function sendCentralLog(
                         string $type,
@@ -741,7 +742,7 @@ function sendCentralLog(
                         string $file,
                         int $line
                        ): bool {
-  if(!function_exists('curl_init')) {
+  if (!function_exists('curl_init')) {
     return false;
   }
 
@@ -749,57 +750,84 @@ function sendCentralLog(
                ? 'C:/Apache24/conf/php-log-token'
                : '/etc/site-class/log-token';
 
-  if(!is_readable($tokenFile)) {
+  if (!is_readable($tokenFile)) {
+    error_log("Central logging token not readable: $tokenFile");
     return false;
   }
 
-  $token = trim((string)file_get_contents($tokenFile));
+  // Suppress the warning to prevent an exception during central logging.
+  $token = @file_get_contents($tokenFile);
+
+  if($token === false) {
+    error_log("Central logging: unable to read $tokenFile");
+    return false;
+  }
+
+  $token = trim($token);
 
   if($token === '') {
+    error_log("Central logging: empty token file");
     return false;
   }
 
   $payload = json_encode([
-                          'type' => $type,
+                          'type'     => $type,
                           'computer' => gethostname() ?: 'unknown',
-                          'ip' => $_SERVER['REMOTE_ADDR'] ?? 'CLI',
-                          'xip' => $_SERVER['SERVER_ADDR'] ?? 'CLI',
-                          'site' => $_SERVER['HTTP_HOST'] ?? 'CLI',
-                          'page' => $_SERVER['REQUEST_URI'] ?? 'CLI',
-                          'message' => $message,
-                          'file' => $file,
-                          'line' => $line,
-                         ], JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE
-                        );
+                          'ip'       => $_SERVER['REMOTE_ADDR'] ?? 'CLI',
+                          'xip'      => $_SERVER['SERVER_ADDR'] ?? 'CLI',
+                          'site'     => $_SERVER['HTTP_HOST'] ?? 'CLI',
+                          'page'     => $_SERVER['REQUEST_URI'] ?? 'CLI',
+                          'message'  => $message,
+                          'file'     => $file,
+                          'line'     => $line
+                                      ], JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
 
-  if($payload === false) {
+  if ($payload === false) {
     return false;
   }
 
-  $curl = curl_init('https://bartonlp.com/otherpages/receive-log.php');
+  $curl = curl_init(
+                    'https://bartonlp.com/otherpages/receive-log.php'
+                   );
 
-  if($curl === false) {
+  if ($curl === false) {
     return false;
   }
 
-  curl_setopt_array($curl, [
-                        CURLOPT_POST => true,
-                        CURLOPT_POSTFIELDS => $payload,
-                        CURLOPT_HTTPHEADER => [
-                                               'Content-Type: application/json',
-                                               'X-Log-Token: ' . $token
-                                              ],
-                        CURLOPT_RETURNTRANSFER => true,
-                        CURLOPT_CONNECTTIMEOUT => 1,
-                        CURLOPT_TIMEOUT => 2
-                       ]);
+  $success = curl_setopt_array($curl, [
+                                       CURLOPT_POST           => true,
+                                       CURLOPT_POSTFIELDS     => $payload,
+                                       CURLOPT_HTTPHEADER     => [
+    'Content-Type: application/json',
+    'X-Log-Token: ' . $token
+    ],
+                                       CURLOPT_RETURNTRANSFER => true,
+                                       CURLOPT_CONNECTTIMEOUT => 1,
+                                       CURLOPT_TIMEOUT        => 2
+    ]);
+
+  if(!$success) {
+    error_log("sendCentralLog: curl_setopt_array failed");
+    curl_close($curl);
+    return false;
+  }
 
   $result = curl_exec($curl);
   $status = curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
+  $curlError = curl_error($curl);
 
   curl_close($curl);
 
-  return $result !== false && $status === 204;
+  if($result === false || $status !== 204) {
+    error_log(
+              "sendCentralLog FAILED: " .
+              "status=$status, curlError=$curlError, " .
+              "response=" . substr((string)$result, 0, 200)
+             );
+    return false;
+  }
+
+  return true;
 }
 
 /**
@@ -813,6 +841,13 @@ function isMysitemapValid($mysitemap): void {
   
   $ip_real = $_SERVER['REMOTE_ADDR'] ?? 'NOT SET';
 
+  if(!is_string($mysitemap) ||
+     parse_url($mysitemap, PHP_URL_SCHEME) !== 'https') {
+    throw new \InvalidArgumentException(
+                                        "mysitemap.json: Invalid HTTPS URL, ip_real=$ip_real. Line=" . __LINE__
+                                       );
+  }
+  
   if(basename($mysitemap) !== "mysitemap.json") {
     throw new \InvalidArgumentException("mysitemap.json: Not Found ($mysitemap) ip_real=$ip_real. Line=" . __LINE__);
   }

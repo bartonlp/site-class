@@ -7,7 +7,7 @@ use bartonlp\SiteClass\traits\WarnToExceptionHandler;
 use \PDO;
 use \PDOStatement;
 
-define("PDO_CLASS_VERSION", "7.2.7");
+define("PDO_CLASS_VERSION", "7.3.0");
 
 require_once(__DIR__ . "/../defines.php");
 
@@ -30,6 +30,18 @@ require_once(__DIR__ . "/../defines.php");
  */
 #[\AllowDynamicProperties]
 class dbPdo extends PDO {
+  public string $ip = 'unknown';
+  public string $xip = 'unknown';
+  public string $realip = 'unknown';
+  public string $agent = 'unknown';
+  public string $requestUri = '';
+  public string $self = '';
+  public string $database = '';
+  public string $cspNonce = '';
+  public int $botAsBits = 0;
+  public bool $isBot = true;
+  protected bool $databaseConnected = false;
+  
   public
       $b_inlineScript, $emailAddress,
       $noEmailAddress, $noCopyright, $noAddress,
@@ -38,7 +50,7 @@ class dbPdo extends PDO {
       $trackerImgPhone2, $nojquery, $htmlextra, $preheadcomment,
       $link, $cssLink, $h_extra, $h_script, $h_inlineScript, $css,
       $defaultCss, $meta, $viewport, $charset, $keywords,
-      $base, $desc, $canonical, $trackerImg2, $address, $botAsBits,
+      $base, $desc, $canonical, $trackerImg2, $address,
       $b_script, $mainTitle, $title, $LAST_ID, $doSiteClass, $geoLocation,
       $headFile, $bannerFile, $footerFile,
       $siteDomain;
@@ -48,7 +60,7 @@ class dbPdo extends PDO {
    *
    * @var PDOStatement $result
    */
-  private PDOStatement $result; // for select etc. a result set.
+  private ?PDOStatement $result = null;
 
   /**
    * The last query that was executed
@@ -60,14 +72,11 @@ class dbPdo extends PDO {
   static public ?string $lastParam = null; // same.
   
   private bool $Debug = false; // for debugging only
-  public string $database; // The name of the database being used.
 
   // These two are needed on 8.4!!
   public array $myIp = [];
   public array $isMyIp = [];
 
-  public $cspNonce = '';
-  
   private array $defaultSrc = [
                                "'self'",
                               ];
@@ -164,12 +173,14 @@ class dbPdo extends PDO {
    * @see https://bartonlp.org/docs/mysitemap.json
    */
   public function __construct(object $s) {
-    header('Cache-Control: no-cache, must-revalidate'); // Force a new cache
-    
     date_default_timezone_set('America/New_York');
 
-    header("Accept-CH: Sec-Ch-Ua-Platform, Sec-Ch-Ua-Platform-Version, " .
-           "Sec-CH-UA-Full-Version-List, Sec-CH-UA-Arch, Sec-CH-UA-Model");
+    if(PHP_SAPI !== 'cli') {
+      header('Cache-Control: no-cache, must-revalidate');
+
+      header("Accept-CH: Sec-Ch-Ua-Platform, Sec-Ch-Ua-Platform-Version, " .
+             "Sec-CH-UA-Full-Version-List, Sec-CH-UA-Arch, Sec-CH-UA-Model");
+    }
     
     // We will map these WARNINGS to Exceptions. I may add more latter.
     
@@ -205,23 +216,19 @@ class dbPdo extends PDO {
     } else {
       // Web Based
 
-      $s->ip = $s->ip ?? $_SERVER['REMOTE_ADDR'];
-      $s->xip = $s->xip ?? $_SERVER['SERVER_ADDR']; // Server addr
-      
-      $s->realip ??= trim(
-                          explode(
-                                  ',',
-                                  $_SERVER['HTTP_X_FORWARDED_FOR']
-                                  ?? $_SERVER['REMOTE_ADDR']
-                                  ?? 'unknown'
-                                 )[0]
-                         );
-      $s->agent = $s->agent ?? $_SERVER['HTTP_USER_AGENT'] ?? 'unknown';
-      $s->agent = preg_replace("~'~", "", $s->agent); // BLP 2024-10-29 - remove appostrophies.
-      $s->requestUri = $s->requestUri ?? $_SERVER['REQUEST_URI'];
+      $s->ip = $_SERVER['REMOTE_ADDR'] ?? 'unknown';
+      $s->xip = $_SERVER['SERVER_ADDR'] ?? 'unknown';
+      $s->realip = $s->ip;
+
+      $s->agent = $_SERVER['HTTP_USER_AGENT'] ?? 'unknown';
+      $s->requestUri = $_SERVER['REQUEST_URI'] ?? '';
     }
     
-    $s->self = $s->self ?? htmlentities($_SERVER['PHP_SELF']); // Be safe
+    $s->self = $s->self ?? htmlentities(
+                                        $_SERVER['PHP_SELF'] ?? '',
+                                        ENT_QUOTES | ENT_SUBSTITUTE,
+                                        'UTF-8'
+                                       );
 
     // Move all of the arguments in $s to $this
     
@@ -229,71 +236,117 @@ class dbPdo extends PDO {
       $this->$k = $v; // $this->$key = $value.
     }
 
-    // Add csp
+    // Add Content Security Policy
     $this->configureCsp($this);
-    // ************************
+    // ***************************
     
-    if(is_null($this->dbinfo)) {
-      error_log(__CLASS__ . " " . __LINE__ .
-                ": dbinfo has no database");
+    if(!isset($this->dbinfo)) {
+      error_log(__CLASS__ . 
+                ": dbinfo has no database, ".
+                __LINE__ 
+               );
       return; // All done if no database
     }
 
-    if(is_null($this->dbinfo->database) && $this->dbinfo->engine !== "sqlite") {
-      throw new \InvalidArgumentException(__CLASS__ . " " . __LINE__ .
-                                          ": dbinfo no database and engine is not sqlite");
+    if(!in_array($this->dbinfo->engine ?? '', ['mysql', 'sqlite'], true)) {
+      throw new \InvalidArgumentException(
+                                          __METHOD__ .
+                                          ": Invalid or missing database engine, " .
+                                          __LINE__
+                                         );
     }
+
+    if(empty($this->dbinfo->database)) {
+      throw new \InvalidArgumentException(
+                                          __METHOD__ .
+                                          ": dbinfo missing database name, " .
+                                          __LINE__
+                                         );
+    }
+
     if($this->dbinfo->engine === "mysql") {
-      if(is_null($this->dbinfo->host) && is_null($s->dbinfo->user)) {
-        throw new \InvalidArgumentException(__CLASS__ . " " . __LINE__ .
-                                            ": dbinfo not host or user in mysql");
+      if(empty($this->dbinfo->host) || empty($this->dbinfo->user)) {
+        throw new \InvalidArgumentException(__CLASS__ .
+                                            ": dbinfo missing host or user in mysql, ".
+                                            __LINE__
+                                           );
       }
     }
 
-    // Extract the items from dbinfo. This is $host, $user and maybe $password and $port.
-
-    extract((array)$this->dbinfo); // Cast the $dbinfo object into an array
+    $engine = $this->dbinfo->engine;
+    $database = $this->dbinfo->database;
+    $host = $this->dbinfo->host ?? null;
+    $user = $this->dbinfo->user ?? null;
+    $password = $this->dbinfo->password ?? null;
+    $port = $this->dbinfo->port ?? null;
       
     // $password is almost never present, but it can be under some conditions.
     // If it is not present then get the database password from a safe place.
     
-    // BLP 2026-08-18 - Add windows C:/Apache24/database-password.
-
-    if(!($password ?? null)) {
+    if($engine === "mysql" && !($password ?? null)) {
       $file = is_file("/home/barton/database-password")
               ? "/home/barton/database-password"
               : (is_file("C:/Apache24/database-password")
-                 ? "C:/Apache24/database-password" : null);
+                 ? "C:/Apache24/database-password"
+                 : null
+                );
 
-      if(!$file) {
-        throw new \InvalidArgumentException(__METHOD__ . ": Invalid database-password");
+      if(!$file || !is_readable($file)) {
+        throw new \InvalidArgumentException(
+                                            __METHOD__ .
+                                            ": Missing or unreadable database-password, " .
+                                            __LINE__
+                                           );
       }
-
       $password = require $file;
+
+      if(!is_string($password) || $password === '') {
+        throw new \InvalidArgumentException(
+                                            __METHOD__ .
+                                            ": Invalid database password, " .
+                                            __LINE__
+                                           );
+      }
     }
 
     // I support 'sqlite' and 'mysql'
     // 'sqlite' support is limited!
-    
+
     if($engine === "sqlite") {
       parent::__construct("$engine:$database");
+      $this->databaseConnected = true;
+
       $this->setAttribute(\PDO::ATTR_ERRMODE, \PDO::ERRMODE_EXCEPTION);
 
       // The localtime must be done by sqlite (datetime('now', 'localtime'));
     } else {
-      parent::__construct("$engine:dbname=$database; host=$host; user=$user; password=$password");
+      $dsn = "$engine:dbname=$database;host=$host";
+
+      if(!empty($port)) {
+        $dsn .= ";port=$port";
+      }
+
+      parent::__construct($dsn, $user, $password,
+                          [
+                           \PDO::MYSQL_ATTR_MULTI_STATEMENTS => false,
+                           \PDO::ATTR_EMULATE_PREPARES => false,
+                          ]
+                         );      
+
+      $this->databaseConnected = true;
+
       $this->setAttribute(\PDO::ATTR_ERRMODE, \PDO::ERRMODE_EXCEPTION);
 
-      $this->sql("set time_zone='America/New_York'"); 
+      $this->sql("set time_zone='America/New_York'");
     }
 
     // Save the database name.
-    
+
     $this->database = $database;
 
-    \bartonlp\SiteClass\Database\SiteExceptionHandler::setSiteObject($this);
+    SiteExceptionHandler::setSiteObject($this);
 
-    if($this->Debug === true && $this->realip != MY_IP)
+    if($this->Debug === true && $this->realip !== MY_IP)
       logInfo("dbPdo constructor: ip=$this->realip, site=$this->siteName, page=$this->self", __LINE__);
   } // End of constructor.
 
@@ -401,7 +454,7 @@ class dbPdo extends PDO {
 
       return;
     }
-
+    
     header($headerName . ": " . implode("; ", $policy));
   }
 
@@ -475,47 +528,73 @@ class dbPdo extends PDO {
    * @site-effect       - For SELECT/SHOW/EXPLAIN sets $this->result.
    */
   public function sql(string $query, array $params = []): int|bool {
+    if(!$this->databaseConnected) {
+      throw new \RuntimeException("Database connection not initialized");
+    }
+
+    $this->result = null;
+
     self::$lastQuery = trim(preg_replace('/\s+/', ' ', $query));
-    self::$lastParam = implode(",", $params ?? null);
-    
+
+    // Protect sensitive SQL parameters in the error logs.
+
+    static $myPasswords = null;
+
+    if($myPasswords === null) {
+      $myPasswords = [];
+
+      $passwordDir = PHP_OS_FAMILY === 'Windows'
+                     ? "C:/Apache24/PASSWORDS"
+                     : "/home/barton/PASSWORDS";
+
+      foreach(glob("$passwordDir/*") ?: [] as $file) {
+        if(is_file($file) && is_readable($file)) {
+          $password = require $file;
+
+          if(is_string($password) && $password !== '') {
+            $myPasswords[] = $password;
+          }
+        }
+      }
+    }
+
+    $logParams = $params;
+
+    foreach($logParams as $key => $value) {
+      if(preg_match('~password|passwd|token|secret~i', (string)$key) ||
+         (is_string($value) &&
+          preg_match('~password|passwd|token|secret~i', $value)) ||
+         in_array($value, $myPasswords, true)) {
+        $logParams[$key] = '[REDACTED]';
+      }
+    }
+
+    self::$lastParam = json_encode($logParams, JSON_INVALID_UTF8_SUBSTITUTE);
+
     // Extract the command type (first word in SQL)
+    // We want $m[1] as the firt real character.
     
     if(!preg_match("~^\s*(\w+)~", $query, $m)) { // allow multi line queries.
-      throw new \InvalidArgumentException(__METHOD__ . ": Invalid SQL query: '$query'");
+      throw new \InvalidArgumentException(__METHOD__ . ": Invalid SQL query: '$query', " . __LINE__);
     }
     $m = strtolower($m[1]);
 
-    // Classify SQL command types
-    
-    //$dml = ['select', 'insert', 'update', 'delete']; // Just for documentation.
-    //$ddl = ['create', 'drop', 'alter', 'truncate'];
-    //$dcl = ['grant', 'revoke', 'set', 'use'];
-    
     // Prepared execution path
 
     try {
+      $stmt = $this->prepare($query);
+      $stmt->execute($params);
+
       // This array is basically $dml, $ddl and $dcl minus 'select'.
-      // BLP 2026-05-13 - changed $stmt to $result.
-      if(in_array($m, ['insert', 'update', 'delete', 'create', 'drop',
-                       'alter', 'truncate', 'set', 'grant', 'revoke', 'use']))
-      {
-        if($params) {
-          $stmt = $this->prepare($query);
-          $stmt->execute($params);
-          return in_array($m, ['insert', 'update', 'delete']) ? $stmt->rowCount() : true;
-        } else {
-          $rows = $this->exec($query);
-          return in_array($m, ['insert', 'update', 'delete']) ? $rows : true;
-        }
+      
+      if(in_array($m,
+                  ['insert', 'update', 'delete', 'create', 'drop',
+                   'alter', 'truncate', 'set', 'grant', 'revoke', 'use',
+                  ]
+                 )) {
+        return in_array($m, ['insert', 'update', 'delete']) ? $stmt->rowCount() : true;
       } else {
         // SELECT, SHOW, DESCRIBE, EXPLAIN, etc. These all return a $result.
-
-        if($params) {
-          $stmt = $this->prepare($query);
-          $stmt->execute($params);
-        } else {
-          $stmt = $this->query($query);
-        }
 
         $this->result = $stmt;
 
@@ -526,21 +605,15 @@ class dbPdo extends PDO {
         } elseif($m === 'select') {
           // If engine is not 'mysql' then it is 'sqlite' as those are the only two databases I
           // support. So use count(*) to get the number of lines.
-          // BLP 2026-05-13 - added $params and $stmt.
           
           $last = self::$lastQuery; // Get the query back
 
           // No remove 'select' the 'from ...' and create 'select count(*) from ...
           
           $last = preg_replace("~^(select) .*? (from .*)$~i", "$1 count(*) $2", $last);
-          if($params) {
-            $stmt = $this->prepare($last);
-            $stmt->execute($params);
-          } else {
-            $stmt = $this->query($last);
-          }
-          
-          $numrows = $stmt->fetchColumn();
+          $countStmt = $this->prepare($last);
+          $countStmt->execute($params);
+          $numrows = (int)$countStmt->fetchColumn();
         } else {
           $numrows = 0;
         }
@@ -568,15 +641,22 @@ class dbPdo extends PDO {
    *
    * @param string $query
    * @param string|null Can be 'num', 'assoc', 'obj' or 'both'. If null then $type='both'
-   * @param bool|null $returnarray
+   * @param ?bool $returnarray=null
    *   If param 2 type is null, then $type='both' and $returnarray=param 2.
+   * @param array $param=[]
+   *
    * @return array
    *   1) if $returnarray is false returns the rows array.
    *   2) if $returnarray is true returns an array('rows'=>$rows, 'numrows'=>$numrows).
    */
-  public function queryfetch($query, $type=null, $returnarray=null) {
-    if(stripos($query, 'select') === false) { // Can't be anything but 'select'
-      throw new \InvalidArgumentException(__CLASS__ . " ". __LINE__ .": Query must be a select: $query");
+  public function queryfetch(
+                             string $query,
+                             string|bool|null $type=null,
+                             ?bool $returnarray=null,
+                             array $params=[]
+                            ): array {
+    if(!preg_match('~^\s*select\b~i', $query)) {
+      throw new \InvalidArgumentException(__CLASS__ . ": Query must be a select: $query, " . __LINE__);
     }
 
     // queryfetch() can be
@@ -593,7 +673,8 @@ class dbPdo extends PDO {
       $type = 'both';
     }  
     
-    $numrows = $this->sql($query);
+    $numrows = $this->sql($query, $params);
+    $rows = [];
 
     while($row = $this->fetchrow($type)) {
       $rows[] = $row;
@@ -602,30 +683,40 @@ class dbPdo extends PDO {
     return ($returnarray) ? ['rows'=>$rows, 'numrows'=>$numrows] : $rows;
   }
 
-  /**
-   * Fetch one row
-   *
-   * NOTE: if $result is a string then $result is the $type and we use $this->result for result.
-   *
-   * @param PDOStatement|string|null $result
-   *   Identifier returned from previous query, or a string null.
-   *   If null then then the second parameter is moved into $result (the type).
-   *   This allow $this-fetchrow('num') for example.
-   * @param string $type Default 'both'.
-   *   It can be assoc=associative array, num=numerical array, obj=object, or both (for num and assoc).
-   * @return array|null
-   *   When there are no more rows this returns null otherwise
-   *   either an assoc or numeric array, or an array with both numeric indices and associative indices.
-   * @throws Exception|PDOException On Sql error, $this->result is null or $type is not allowed.
-   */
-  public function fetchrow(PDOStatement|string|null $result=null, string $type="both"): mixed { //object|array|null {
-    if(is_string($result)) { // a string like num, assoc, obj or both
+/**
+ * Fetch one row from a PDOStatement.
+ *
+ * @param PDOStatement|string|null $result
+ *   PDOStatement: Use the supplied statement.
+ *   String: Use as the fetch type and use $this->result.
+ *   Null: Use $this->result.
+ *
+ * @param string $type Default 'both'.
+ *   assoc = associative array
+ *   num   = numerical array
+ *   obj   = object
+ *   both  = numerical and associative array
+ *
+ * @return object|array|null
+ *   Returns null when there are no more rows.
+ *
+ * @throws \InvalidArgumentException
+ *   If the result is null or the type is invalid.
+ * @throws \PDOException On database error.
+ */
+  public function fetchrow(PDOStatement|string|null $result=null,
+                           string $type="both"): object|array|null {
+    if($result === null) {
+      $result = $this->result; // PDOStatement
+    } elseif(is_string($result)) {
       $type = $result;
-      $result = $this->result; // was set in sql(...).
+      $result = $this->result;
     }
 
     if(!$result) {
-      throw new \InvalidArgumentException(__METHOD__ .", PDOStatment 'result' is null, line=". __LINE__);
+      throw new \InvalidArgumentException(
+                                          __METHOD__ . ", PDOStatement 'result' is null, " . __LINE__
+                                         );
     }
 
     switch($type) {
@@ -642,7 +733,7 @@ class dbPdo extends PDO {
         $row = $result->fetch(PDO::FETCH_BOTH); // This is the default
         break;
       default:
-        throw new \InvalidArgumentException(__METHOD__. ", invalid type=$type, line=". __LINE__);
+        throw new \InvalidArgumentException(__METHOD__. ", invalid type=$type, ". __LINE__);
     }
     
     if($row === false) $row = null;
@@ -661,9 +752,9 @@ class dbPdo extends PDO {
    * Note if the insert fails because we did a 'insert ignore ...'
    * then last_id is zero and we return zero.
    *
-   * @return int Last insert id
+   * @return string|false Last insert ID or false on failure.
    */
-  public function getLastInsertId(): int {
+  public function getLastInsertId(): string|false {
     return $this->lastInsertId();
   }
 
@@ -675,7 +766,7 @@ class dbPdo extends PDO {
    *
    * @return PDOStatement
    */
-  public function getResult() {
+  public function getResult(): PDOStatement {
     return $this->result;
   }
 
@@ -697,29 +788,21 @@ class dbPdo extends PDO {
                     1194 => 'Table is marked as crashed',
                     144  => 'Table is marked as crashed',
                     145  => 'Table was not closed properly',
-                    1932 => 'Table does not exist in storage engine'
-                          ];
+                    1932 => 'Table does not exist in storage engine',
+                   ];
 
     if(!isset($tableErrors[$errno])) {
       return;
     }
 
-    error_log(
-              "MYSQL TABLE ERROR: " .
-              "errno=$errno, " .
-              "reason={$tableErrors[$errno]}, " .
-              "message={$e->getMessage()}, " .
-              "lastQuery=" . self::$lastQuery
-             );
-  }
-
-  /**
-   * Macic toString return the class name
-   *
-   * @return string Class name
-   */
-  public function __toString() {
-    return __CLASS__;
+    $msg = "MYSQL TABLE ERROR: errno=$errno, reason={$tableErrors[$errno]}, " .
+           "message={$e->getMessage()}";
+    
+    throw new \InvalidArgumentException(
+                                        __CLASS__ . ": $msg " . __LINE__,
+                                        $errno,
+                                        $e
+                                       );
   }
 
   /*
@@ -738,7 +821,7 @@ class dbPdo extends PDO {
     return $cols;
   }
 
-  /*
+  /** THIS MAY NOT BE USED
    * Get the column names from the most recient sql select.
    *
    * @param: string $sql The sql statement
@@ -832,24 +915,94 @@ class dbPdo extends PDO {
    * @params ?array $params or empty
    * @return array|int|stdClass
    */
-  public function WebServerApi(string $sql, ?array $params=[]):array|int|stdClass {
-    $payload = $params === null ? ['sql'=>$sql] : ['sql'=>$sql, 'params'=>$params];
+  public function WebServerApi(string $sql, ?array $params=[]): array|int|bool|\stdClass {
+    $passwordFile = PHP_OS_FAMILY === 'Windows'
+                    ? "C:/Apache24/conf/mysql-api-password"
+                    : "/etc/site-class/mysql-api-password";
+
+    if(!is_readable($passwordFile)) {
+      throw new \RuntimeException("MySQL API password file not readable");
+    }
+
+    $password = file_get_contents($passwordFile);
+
+    if($password === false) {
+      throw new \RuntimeException("MySQL API password file read failed");
+    }
+
+    $password = trim($password);
+
+    if($password === '') {
+      throw new \RuntimeException("MySQL API password is empty");
+    }
+
+    $auth = base64_encode("siteclass:$password");
+
+    $payload = $params === null
+               ? ['sql'=>$sql]
+                        : ['sql'=>$sql, 'params'=>$params];
 
     $options = [
                 'http' => [
-                           'method'  => 'POST',
-                           'header'  => "Content-Type: application/json",
-                           'content' => json_encode($payload),
+                           'method' => 'POST',
+                           'header' => "Content-Type: application/json\r\n" .
+                                     "Authorization: Basic $auth\r\n",
+                           'content' => json_encode($payload, JSON_THROW_ON_ERROR),
                            'timeout' => 10,
+                           'follow_location' => 0,
+                           'ignore_errors' => true,
                           ],
                ];
 
-    try {
-      $url  = "https://bartonlp.com/otherpages/Myapi.php";
-      $result = json_decode(file_get_contents($url, false, stream_context_create($options)));
-    } catch(\InvalidArgumentException $e) {
-      echo "<pre>{$e->getMessage()}\n{$e->getFile()}\n{$e->getLine()}</pre>";
-      exit;
+    $url = "https://bartonlp.com/otherpages/Myapi.php";
+
+    $response = file_get_contents(
+                                  $url,
+                                  false,
+                                  stream_context_create($options)
+                                 );
+
+    if($response === false) {
+      throw new \RuntimeException("WebServerApi: Request failed");
+    }
+
+    $status = 0;
+
+    $headers = function_exists('http_get_last_response_headers')
+               ? http_get_last_response_headers()
+               : ($http_response_header ?? []);
+
+    foreach($headers ?? [] as $header) {
+      if(preg_match('~^HTTP/\S+\s+(\d{3})~i', $header, $m)) {
+        $status = (int)$m[1];
+      }
+    }
+
+    if($status === 401) {
+      throw new \RuntimeException("WebServerApi: Authentication failed");
+    }
+
+    if($status === 403) {
+      throw new \RuntimeException("WebServerApi: Access forbidden");
+    }
+
+    if($status !== 200 && $status !== 500) {
+      throw new \RuntimeException("WebServerApi: Unexpected HTTP status $status");
+    }
+
+    $result = json_decode($response, flags: JSON_THROW_ON_ERROR);
+
+    if(is_object($result) && isset($result->error)) {
+      throw new \RuntimeException("WebServerApi: " . $result->error);
+    }
+
+    if($status === 500) {
+      throw new \RuntimeException("WebServerApi: Internal server error");
+    }
+
+    if(!is_array($result) && !is_int($result) &&
+       !is_bool($result) && !($result instanceof \stdClass)) {
+      throw new \RuntimeException("WebServerApi: Invalid response type");
     }
 
     return $result;
@@ -886,31 +1039,63 @@ class dbPdo extends PDO {
    * Sql Bad Insert
    *
    */
-  public function sqlBadInsert(int|string|null $id = null): void {
-    $this->sql("insert into $this->masterdb.bad (id, xip, ip, site, page, agent, count, ".
+  public function sqlBadInsert(int|string|null $id = null, string $reason='NONE'): void {
+    $this->sql("insert into $this->masterdb.bad (id, xip, ip, site, page, reason, agent, count, ".
                "method, script, uri, ref, mysitemap, " .
                "created, lasttime) ".
-               "values(:id, :xip, :ip, :site, :page, :agent, :count, ".
+               "values(:id, :xip, :ip, :site, :page, :reason, :agent, :count, ".
                ":method, :script, :uri, :ref, :mysitemap, ".
                "now(), now()) ".
                "on duplicate key update count=count+1, lasttime=now(), ".
-               "id=case WHEN VALUES(id) NOT IN ('', 'NONE') THEN VALUES(id) ".
-               "when id='' then :id else id end",
+               "reason=VALUES(reason), ".
+               "id=case when VALUES(id) NOT IN ('', 'NONE') THEN VALUES(id) ".
+               "when id='' then VALUES(id) else id end",
                [
-                ':id' => $id ?? 'NONE',
-                ':ip' => $_SERVER['REMOTE_ADDR'] ?? 'NONE',
-                ':xip' => $_SERVER['SERVER_ADDR'] ?? 'NONE',
-                ':site' => $this->siteName ?? 'NONE',
-                ':page' => $_SERVER['PHP_SELF'] ?? 'NONE',
-                ':agent' => $_SERVER['HTTP_USER_AGENT'] ?? 'NONE', 
-                ':count' => 1,
+                ':id'     => $id ?? 'NONE',
+                ':ip'     => $_SERVER['REMOTE_ADDR'] ?? 'NONE',
+                ':xip'    => $_SERVER['SERVER_ADDR'] ?? 'NONE',
+                ':site'   => $this->siteName ?? 'NONE',
+                ':page'   => $_SERVER['PHP_SELF'] ?? 'NONE',
+                ':reason' => $reason,
+                ':agent'  => $_SERVER['HTTP_USER_AGENT'] ?? 'NONE', 
+                ':count'  => 1,
                 ':method' => $_SERVER['REQUEST_METHOD'] ?? 'NONE',
                 ':script' => $_SERVER['SCRIPT_FILENAME'] ?? 'NONE',
-                ':uri' => $_SERVER['REQUEST_URI'] ?? 'NONE',
-                ':ref' => $_SERVER['HTTP_REFERER'] ?? 'NONE',
+                ':uri'    => $_SERVER['REQUEST_URI'] ?? 'NONE',
+                ':ref'    => $_SERVER['HTTP_REFERER'] ?? 'NONE',
                 ':mysitemap' => $this->mysitemap ?? 'NONE',
                ]
               );
+  }
+
+  /**
+   * Bad Request
+   *
+   */
+  public function badRequest(
+                             string $reason,
+                             int $status = 400,
+                             int|string|null $id = null
+                            ): never {
+    $this->sqlBadInsert($id, $reason);
+
+    logInfo(
+            "BAD REQUEST: $reason, ip=$this->realip, ".
+            "site=$this->siteName, page=$this->self",
+            __LINE__
+           );
+
+    http_response_code($status);
+    exit("ERROR: $reason");
+  }
+
+  /**
+   * Magic __toString() returns the actual class name.
+   *
+   * @return string Class name
+   */
+  public function __toString(): string {
+    return static::class;
   }
 }
 // End of class

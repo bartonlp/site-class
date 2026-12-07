@@ -13,10 +13,6 @@ $class = $S->__toString();
 
 [$top, $bottom] = $S->getPageTopBottom();
 
-foreach($ret as $k=>$v) {
-  $msg .= "<tr><td>$k</td><td>$v</td></tr>";
-}
-
 echo <<<EOF
 $top
 <hr>

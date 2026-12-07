@@ -1,8 +1,6 @@
 <?php
 // Database.php
-
 // All of the tracking and counting logic that is in this file.
-// BLP 2023-12-13 - NOTE: the PDO error for dup key is '23000' not '1063' as in mysqli.
 
 namespace bartonlp\SiteClass\Database;
 
@@ -10,7 +8,8 @@ namespace bartonlp\SiteClass\Database;
  * @file database/Database.php
  * @package SiteClass
  */
-define("DATABASE_CLASS_VERSION", "7.0.6");
+define("DATABASE_CLASS_VERSION", "7.3.0");
+
 /**
  * @file database/Database.php
  * @package SiteClass
@@ -46,12 +45,18 @@ class Database extends dbPdo {
    * @see https://bartonlp.org/docs/mysitemap.json for full details
    */
   public function __construct(object $s) {
-    parent::__construct($s); // parent::constructor $s is made dbPdo.php. Now $this is done. 
+    parent::__construct($s);
+
+    // Skip database operations if no database is configured.
+
+    if(!$this->databaseConnected) {
+      return;
+    }
 
     // SiteClass.php does the 'webServer'!
-    
+
     // If we are doSiteClass is true we will do FULL database.
-    
+
     if($this->doSiteClass === true) {
       // If we do have doSiteClass we will do FULL tracking.
 
@@ -68,13 +73,8 @@ class Database extends dbPdo {
 
     }
 
-    // If 'count' is false we don't do these counters
-
     if($this->count === true) {
-      // Get the count for hitCount. The hitCount is always
-      // updated (unless the counter table does not exist).
-
-      $this->counter(); // in 'masterdb' database. Does not count Me but always set $this->hitCount.
+      $this->counter();
     }
   } // END Construct
 
@@ -220,9 +220,9 @@ class Database extends dbPdo {
       $realcnt = $this->isBot ? 0 : 1; // $realcnt is the number of NON robots
     }
 
-    $this->sql("insert into $this->masterdb.counter
-(site, filename, count) values('$site', '$filename', 1)
-on duplicate key update count=count+1, realcnt=realcnt+$realcnt");
+    $this->sql("insert into $this->masterdb.counter ".
+               "(site, filename, count) values('$site', '$filename', 1) ".
+               "on duplicate key update count=count+1, realcnt=realcnt+$realcnt");
         
     // Now retreive the hit count value after it may have been incremented above. NOTE, I am NOT
     // included here.
@@ -256,21 +256,28 @@ on duplicate key update count=count+1, realcnt=realcnt+$realcnt");
    */
   protected function logagent():void {
     // Key is 'site', 'ip', 'agent'.
-    
+
     $site = $this->siteName;
     $ip = $this->realip;
     $agent = $this->agent;
     $masterdb = "{$this->masterdb}.";
-    
+
+    $params = [
+               ':site' => $site,
+               ':ip' => $ip,
+               ':agent' => $agent,
+              ];
+
     if($this->dbinfo->engine !== "sqlite") {
-      // This is the mysql logic.
-      
-      $this->sql("insert into {$masterdb}logagent (site, ip, agent, count, created, lasttime)
-values('$site', '$ip', '$agent', '1', now(), now())
-on duplicate key update count=count+1, lasttime=now()");
+      // This is the MySQL logic.
+
+      $this->sql("insert into {$masterdb}logagent ".
+                 "(site, ip, agent, count, created, lasttime) ".
+                 "values(:site, :ip, :agent, 1, now(), now()) ".
+                 "on duplicate key update count=count+1, lasttime=now()",
+                 $params);
     } else {
-      // This is the sqlite locic.
-      // We always try to write the lobagent
+      // This is the SQLite logic.
 
       $this->sql("CREATE TABLE IF NOT EXISTS logagent ".
                  "(`site` varchar(25) NOT NULL DEFAULT '', ".
@@ -281,25 +288,30 @@ on duplicate key update count=count+1, lasttime=now()");
                  "`lasttime` text DEFAULT NULL, ".
                  "PRIMARY KEY (`site`,`ip`,`agent`))");
 
-      // Now do an sqlite insert
+      // Now do an SQLite insert.
 
-      $this->sql("INSERT INTO logagent (site, ip, agent, count, lasttime) ".
-                 "VALUES (?, ?, ?, 1, datetime('now','localtime')) ".
+      $this->sql("INSERT INTO logagent ".
+                 "(site, ip, agent, count, lasttime) ".
+                 "VALUES (:site, :ip, :agent, 1, datetime('now','localtime')) ".
                  "ON CONFLICT(site, ip, agent) ".
                  "DO UPDATE SET ".
                  "count = count + 1, ".
-                 "lasttime = datetime('now','localtime')", [$site, $ip, $agent]);
+                 "lasttime = datetime('now','localtime')",
+                 $params);
 
-      $masterdb = null; // If we are SQLITE make $masterdb null.
+      $masterdb = '';
     }
 
     if($this->count === true) {
-      $this->sql("select count from {$masterdb}logagent where site='$site' and ip='$ip' and agent='$agent'");
+      $this->sql("select count from {$masterdb}logagent ".
+                 "where site=:site and ip=:ip and agent=:agent",
+                 $params);
+
       $count = $this->fetchrow('num')[0];
       $this->hitCount = $count;
     }
-  }
-  
+  }  
+
   // ************
   // End Trackers
   // ************
@@ -319,20 +331,26 @@ on duplicate key update count=count+1, lasttime=now()");
    * @throws \Exception If the SQL update fails
    */
   protected function updatemyip():void {
-    if($this->realip == DO_SERVER || $this->isMe() === false) {
-      // If it is my DigitalOcean server or it is not ME. If it is my server we don't look at the OR.
-      return; // This is not me.
+    if($this->realip === DO_SERVER || $this->isMe() === false) {
+      // Do not update if it is DigitalOcean or it is not ME.
+      return;
     }
 
     // NOTE there are only two places where the ip address is added:
     // bartonphillips.com/register.php and bonnieburch.com/addcookie.com.
-    
-    $sql = "update $this->masterdb.myip set count=count+1, lasttime=now() where myIp='$this->realip'";
 
-    if(!$this->sql($sql)) {
-      // this should not happen
-      throw new \InvalidArgumentException(__CLASS__. " ". __LINE__.
-                                          ": site=$this->siteName, update of myip failed, ip: $this->realip"); 
+    $sql = "update {$this->masterdb}.myip ".
+           "set count=count+1, lasttime=now() ".
+           "where myIp=:ip";
+
+    if(!$this->sql($sql, [':ip' => $this->realip])) {
+      // This should not happen.
+
+      throw new \InvalidArgumentException(
+                                          __CLASS__ . " " . __LINE__ .
+                                          ": site=$this->siteName, ".
+                                          "update of myip failed, ip: $this->realip"
+                                         );
     }
   }
 
@@ -365,13 +383,15 @@ on duplicate key update count=count+1, lasttime=now()");
 
     $ar = array_diff(['counter', 'myip', 'logagent', 'geo', 'interaction'], $tbls);
     if(!empty($ar)) {
-      [$err, $errmsg, $errfile, $errline] = error_get_last();
-      
-      throw new \InvalidArgumentException("Database.php: Missing tables -- $errmsg, $errfile, $errline", $err);
+      throw new \InvalidArgumentException(
+                                          "Database.php: Missing tables -- " . implode(', ', $ar)
+                                         );
     }
     
     $this->sql("select myIp from $this->masterdb.myip");
-        
+
+    $myIp = [];
+    
     while([$ip] = $this->fetchrow('num')) {
       $myIp[] = $ip;
     }

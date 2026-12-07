@@ -4,7 +4,7 @@
 'use strict';
 
 // SiteClass places a <script> tag in the head.i.php file via
-// $h->tracjerStr. That variable has a full list of JavaScript
+// $h->trackerStr. That variable has a full list of JavaScript
 // variables like this for bartonphillips.com. The values come from the
 // mysitemap.json file.
 /* 
@@ -19,8 +19,6 @@ phoneImg = "";
 desktopImg2 = "https://bartonphillips.net/images/146624.png";
 phoneImg2 = "", 
 mysitemap = "/var/www/bartonphillips.com/mysitemap.json",
-lastId = "7611498", // BLP 2025-03-25 -
-loggingphp = "https://bartonlp.com/otherpages/logging.php" // BLP 2025-03-26 - 
 */
 
 // To use these debug variables you need a JavaScript section in you
@@ -168,10 +166,6 @@ jQuery(document).ready(function($) {
     $("header a:first-of-type").first().prepend("<!-- JavaScript enabled. tracker.js providing images -->\n");
   }
   
-  // BLP 2023-08-10 - Here we need to remove the <img
-  // id='headerImage2'> before we replave it with a posible <picture>
-  // tag.
-  
   $("#headerImage2").remove();
 
   // BLP 2023-08-10 - look to see if we have any Img2 items.
@@ -303,9 +297,6 @@ jQuery(document).ready(function($) {
   // Check for pagehide unload beforeunload and visibilitychange
   // These are the exit codes as the page disapears.
 
-  //**** BLP 2026-07-31 - remove unload
-  // These may or may not happen because 'on('.
-  
   $(window).on("visibilitychange pagehide beforeunload", function(e) {
     // Can we use beacon?
 
@@ -329,30 +320,19 @@ jQuery(document).ready(function($) {
       // This is only if beacon is not supported by the client
       // (which is infrequently. This can happen with MS-Ie, tor and
       // old versions of others).
-      
-      console.log("Beacon NOT SUPPORTED");
-      
-      // BLP 2023-08-08 - tracker.php will send an error_log if this
-      // happens. It does happen if you use 'tor' for example.
-      
-      $.ajax({
-        url: trackerUrl,
-        data: {page: 'onexit', type: e.type, 'id': lastId, agent: theagent,
-               site: thesite, ip: theip, thepage: thepage, isMeFalse: isMeFalse, state: state, mysitemap: mysitemap},
-        type: 'post',
-        success: function(data) {
-          console.log("tracker ", data);
-        },
-        error: function(err) {
-          console.log(err);
-        }
-      });
+
+      console.error("Beacon NOT SUPPORTED");
     }
   });
 
+  // This will start at the beginning.
+  
   function runtimer() {
+    // We take 50 times 10000 ms (10 seconds) before we stop
+    // incrementing!
+    
     if(cnt++ < 50) {
-      // Time should increase to about 8 plus minutes
+      // Time should increase to about 8.333+ minutes
       time += 10000;
     }
 

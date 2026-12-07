@@ -14,13 +14,16 @@ trait WarnToExceptionHandler {
   /**
    * Register specific function names whose warnings should become exceptions.
    *
-   * @param array $functions List of function name substrings to match against warning messages.
+   * @param array $functions List of function names to match at the beginning of warning messages.
    */
   public function registerWarningHandlers(array $functions): void {
     $this->exceptionTriggers = $functions;
 
     if(!$this->handlerRegistered) {
-      set_error_handler([$this, 'warningToExceptionHandler']);
+      set_error_handler(
+                        [$this, 'warningToExceptionHandler'],
+                        E_WARNING | E_USER_WARNING
+                       );
       $this->handlerRegistered = true;
     }
   }
@@ -81,9 +84,10 @@ trait WarnToExceptionHandler {
         if (preg_match($pattern, $errstr) === 1) {
           $agent = $_SERVER['HTTP_USER_AGENT'] ?? 'Unknown';
           error_log(
-                    "Auth Required: ip_real=" . ($_SERVER['REMOTE_ADDR'] ?? 'CLI') .
+                    "Auth Required: WARNING=$errstr".
+                    ", ip_real=" . ($_SERVER['REMOTE_ADDR'] ?? 'CLI') .
                     ", xip=" . ($_SERVER['SERVER_ADDR'] ?? 'CLI') .
-                    ", source=$errfile:$errline, agent=$agent, warning=$errstr"
+                    ", source=$errfile:$errline, agent=$agent"
                    );
           return true;
         }
@@ -91,7 +95,7 @@ trait WarnToExceptionHandler {
     }
 
     foreach($this->exceptionTriggers as $fn) {
-      if(str_contains($errstr, $fn)) {
+      if(str_starts_with($errstr, $fn . '(')) {
         throw new \InvalidArgumentException(
                                             "***Error: $errstr, $errfile, $errline"
                                            );
@@ -122,14 +126,17 @@ trait WarnToExceptionHandler {
     if(is_file('/home/barton/php-logs/CENTRAL_SERVER') &&
        is_writable($centralFile))
     {
-      error_log($message, 3, $centralFile);
+      // Note @ to remove additional errors.
+      if(!@error_log($message, 3, $centralFile)) {
+        error_log("CENTRAL WARNING WRITE FAILED: " . $message);
+      }
     } else {
-      $sent = $this->sendCentralLog(
-                                    'warning',
-                                    $errstr,
-                                    $errfile,
-                                    $errline
-                                   );
+      $sent = sendCentralLog(
+                             'warning',
+                             $errstr,
+                             $errfile,
+                             $errline
+                            );
 
       if(!$sent) {
         error_log(
@@ -137,93 +144,6 @@ trait WarnToExceptionHandler {
                   "$errstr in $errfile on line $errline"
                  );
       }
-    }
-
-    return true;
-  }
-
-  /**
-   * Send Central Log
-   * Private sendCentralLog
-   */
-  private function sendCentralLog(
-                                  string $type,
-                                  string $message,
-                                  string $file,
-                                  int $line
-                                 ): bool {
-    if (!function_exists('curl_init')) {
-      return false;
-    }
-
-    $tokenFile = PHP_OS_FAMILY === 'Windows'
-                 ? 'C:/Apache24/conf/php-log-token'
-                 : '/etc/site-class/log-token';
-
-    if (!is_readable($tokenFile)) {
-      error_log("Central logging token not readable: $tokenFile");
-      return false;
-    }
-
-    $token = trim((string) file_get_contents($tokenFile));
-
-    if ($token === '') {
-      return false;
-    }
-
-    if (PHP_SAPI === 'cli' && $type === 'warning') {
-      return true;
-    }
-
-    $payload = json_encode([
-                            'type'     => $type,
-                            'computer' => gethostname() ?: 'unknown',
-                            'ip'       => $_SERVER['REMOTE_ADDR'] ?? 'CLI',
-                            'xip'      => $_SERVER['SERVER_ADDR'] ?? 'CLI',
-                            'site'     => $_SERVER['HTTP_HOST'] ?? 'CLI',
-                            'page'     => $_SERVER['REQUEST_URI'] ?? 'CLI',
-                            'message'  => $message,
-                            'file'     => $file,
-                            'line'     => $line
-                                        ], JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
-
-    if ($payload === false) {
-      return false;
-    }
-
-    $curl = curl_init(
-                      'https://bartonlp.com/otherpages/receive-log.php'
-                     );
-
-    if ($curl === false) {
-      return false;
-    }
-
-    curl_setopt_array($curl, [
-                              CURLOPT_POST           => true,
-                              CURLOPT_POSTFIELDS     => $payload,
-                              CURLOPT_HTTPHEADER     => [
-      'Content-Type: application/json',
-      'X-Log-Token: ' . $token
-      ],
-                              CURLOPT_RETURNTRANSFER => true,
-                              CURLOPT_CONNECTTIMEOUT => 1,
-                              CURLOPT_TIMEOUT        => 2
-      ]);
-
-    $result = curl_exec($curl);
-    $status = curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
-    $curlError = curl_error($curl);
-
-    curl_close($curl);
-
-    if($result === false || $status !== 204) {
-      error_log(
-                "sendCentralLog FAILED: " .
-                "status=$status, curlError=$curlError, " .
-                "response=" . substr((string)$result, 0, 200)
-               );
-      return false;
     }
 
     return true;
